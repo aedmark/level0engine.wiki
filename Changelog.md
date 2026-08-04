@@ -1,5 +1,399 @@
 # Level 0 Engine Changelog
 
+## [v0.7.6] - 2026-08-02
+
+_The Structural Extraction_
+
+### Notes
+
+- Extracted architectural generation code into blueprints folder.
+
+## [v0.7.5] - 2026-08-02
+
+_Bedside Manner_
+
+### Added
+
+- **[WORLD] CLINIC Is No Longer Just Empty Hallways:** The sector's maze produced a wall/corridor grid and nothing else, so every trip through it was a straight walk between blank panels. Any wall cell backing onto exactly one corridor now has a 60% chance to open into a patient room instead of filling solid: three of its sides go up as thin dressed walls, the fourth carries a doorway (stub jambs plus a header) instead of a full block, and a privacy curtain — a rail with two bunched fabric panels pulled to the jambs — hangs across the opening. The curtain is purely visual, not collision, so it never blocks the doorway it's dressed onto.
+- **[WORLD] `src/world/ClinicFurniture.js`:** Four reusable prop builders — a bed (frame, mattress, head/footboard, side rails, casters), an IV pole (base, pole, hook arm, translucent bag), a heart monitor (cart, post, housing, buttons), and a bedpan. The bed is guaranteed per room, since it's what makes a room read as a room; the IV pole, monitor, and bedpan are each rolled independently (75%/70%/60%) so rooms vary instead of reading as one prefab copy-pasted down the corridor. Furniture position and facing are derived from a forward/right basis built off the doorway direction, so the same placement math works regardless of which side of the cell the corridor lands on.
+- **[AESTHETICS] The Heart Monitor's Screen Is An Actual ECG:** A small canvas texture draws a scrolling waveform — grid lines, a repeating QRS-complex zigzag in green, a heart rate readout — rather than a flat emissive rectangle standing in for "screen."
+- **[WORLD] Chasm Airlock Approaches Get Guardrails:** The catwalk cell directly outside a Chasm airlock door used to have a floor and nothing else, dropping straight to void on either side with no fence — a genuine hazard given every other catwalk cell in the sector already fences its void-facing edges. That approach cell is built by the entrance-hallway system, not by the sector's own per-cell pass, so it never got the sector's railing logic; it now gets it explicitly, gated on the same maze data the sector uses everywhere else so a rail only appears where the flank is actually void and never across a branch that's supposed to stay walkable.
+- **[WORLD] The Warden Has Arms:** Shoulder pivots on both sides carry an upper arm, an elbow pivot, a forearm, and a hand, replacing what used to be a pair of flat shoulder stubs with nothing hanging off them. They swing gently opposite each other in the existing idle animation instead of sitting rigid.
+
+### Changed
+
+- **[WORLD] The Warden Hovers Instead Of Rolling:** First pass gave it a tank chassis — hull, twin treads, four wheels a side, all spinning — built to replace the single leg cylinder it shipped with. It read as a ground vehicle bolted under a floating torso, which wasn't the intent, so it's gone. In its place is a tapered repulsor skirt with a glowing ring and three emissive nodes underneath, using the same alert-state colour swap already driving the eyes and spotlight (white when idle, red when it spots the player), plus a continuous pulse independent of that state so the glow doesn't read as static. The body's vertical bob amplitude was doubled and a slight independent wobble added to the base so it settles like something holding itself up rather than something standing on a fixed platform.
+- **[AESTHETICS] Chasm's Large Columns Wear The Same Weathered Steel As Everything Else:** The columns were textured in flat `rustMat`, the same material used for one-off scrap and fixtures, while every pipe elsewhere in the sector wears the dedicated `pipeMat` skin — seams, collars, chip-and-rust detailing. Swapped to `pipeMat` (falling back to `rustMat` if it's ever unset) so the columns read as the same fabricated infrastructure as the pipework around them instead of a different, flatter material standing next to it.
+- **[WORLD] Chasm's Perimeter Walls Look Like Void, Not Wallpaper:** The chunk boundary walls ringing the Chasm's open drop used the same yellow `sharedWallMat` every other sector's exterior wears, which put a lit, textured surface floating in the middle of an otherwise unlit abyss. `buildPerimeter`'s doorway jamb, header, and outward-facing wall segments also hardcoded that same material regardless of what a sector passed in — a bug already worked around for Atrium's marble walls, just never extended to Chasm. Both are now routed to the sector's own unlit `voidShroudMat` when `sectorId === "CHASM"`, so every face of a boundary wall segment resolves to the same flat black the ceiling canopy already uses, and the airlock is left as the only lit, material thing out in the dark.
+- **[WORLD] Chasm's Void Now Has A Floor, Not Just A Ceiling:** The sector had a black canopy and skirt hiding the space above the drop, but nothing below y≈2.85 — looking down showed whatever sat behind the scene rather than more void. Added a matching black floor plane at y=-100 (below the deepest pillar geometry) and a lower skirt sealing the chunk boundary down to it, using the same unlit material as the ceiling, so the abyss now reads as bottomless in both directions instead of only one.
+
+### Fixed
+
+- **[WORLD] Chasm Airlocks Had The Same Low-Ceiling-Cap Bug Impound Already Had:** `buildEntranceHallways` caps every sector's entrance with a flat ~3-unit ceiling by default and swaps in per-sector materials for a few exceptions; Archive, Impound, and Atrium were already excluded because each has its own real ceiling far above that cap. Chasm's void canopy sits at y=9 for the same reason and was never added to that exclusion list, so its airlocks got a flat plane hanging low over the doors — the exact bug already diagnosed and fixed for Impound's "corrugated-metal awning," just missed on this sector. `CHASM` is now in the exclusion list; its entrances open straight up into the void like the others.
+- **[WORLD] Airlock Guardrails Had No Collision:** The rails added for the Chasm airlock approach were wired through a fallback pattern — `env.addGeometry ? env.addGeometry(x) : chunkGroup.add(x)` — copied from existing code elsewhere in the file. `env.addGeometry` has never existed as a property anywhere in the codebase, so the fallback always fired: the rails rendered but had no collision box and no chunk-lifecycle tag, meaning a player could walk straight through a fence that looked solid. Routed through `ctx.addGeometry` instead, the helper the rest of the catwalk/rail system already uses, which inserts the blocker box and tags the mesh correctly.
+- **[WORLD] Airlock Guardrails Were Fencing Off Open Catwalks:** Once collision was added, the same rails turned out to be generating unconditionally on both flanks of the entrance cell regardless of what was actually there — an airlock with catwalks branching left, right, and forward had both branches fenced shut, since the game has no vault or climb. The rail-building code never checked the sector's own maze data before deciding to build; it now does, via the same `checkVoid` logic the sector's interior cells already use, so a flank only fences when it's genuinely void and stays open wherever it leads somewhere walkable.
+
+### Notes
+
+- **Verified without a browser.** WebGL isn't available in this environment, so the Chasm rail-symmetry claim and the Clinic room count were checked by loading the real `StructureKit`, the real maze generator, and the real sector modules into a headless Node harness and running actual generation across dozens of seeds rather than eyeballing the source. One inspected seed produced 13 rooms from a 97-wall/99-corridor split, each with exactly one doorway; furniture placement succeeded 1723 of 1786 attempts, with the ~3.5% drop coming from the engine's existing overlap-rejection in `addFurniture` rather than a bug in the new placement math. The curtain's drape, the hover base's proportions, and the arm swing are correct by construction but haven't been seen rendered — worth a look in an actual playthrough.
+
+## [v0.7.4] - 2026-08-02
+
+_The Unibody Airlock_
+
+The airlock was nine separate assemblies stacked in the same cell and it looked like it. This release throws all of them away except the doors and the button, and puts a single stainless shell around what is left.
+
+### Added
+
+- **[WORLD] The Airlock Is One Object:** Two side walls, a floor pan, a roof, and a header over each doorway, all in one pressed stainless. It replaces two door headers, two lamp housings, two emissive lens bars, a black-iron roof slab, a separate bezel and a metal floor plate. The shell exists mainly so the chamber has an inside of its own: you used to stand in the airlock and see the host sector's wall material in the corners, because the corridor segment underneath was still showing through, and a sealed box cannot leak what it completely covers.
+- **[AESTHETICS] `_buildStainlessMaterial` And `_buildStainlessDoorMaterial`:** Brushed steel with the grain running one direction only — a random speckle reads as concrete, a directional grain reads as milled metal. The albedo leans deliberately blue. A neutral grey came out khaki in situ, because every light in this facility is warm amber and a diffuse surface simply returns what it is given; leaning it cool lets the warm light neutralise it back to grey, which is the only way to read as steel in a room with no cool source and no environment map to reflect one. The door runs several stops darker than the shell, because a leaf finished identically to its own frame disappears into it and the whole assembly reads as one blank slab.
+
+### Changed
+
+- **[WORLD] The Sector No Longer Builds Walls Inside The Airlock:** `buildEntranceHallways` passed `buildWalls = true` for the airlock's own cell, so the corridor was raising the host sector's `structMat` side walls in exactly the same place as the shell. Now `false`. The shell brings its own walls and, importantly, the collision those corridor walls used to provide — spatial-grid boxes are inserted to match, or the airlock would have become a hole you could walk out the side of.
+- **[WORLD] The Shell Is Built To 2.0, Not To The Corridor Half-Width:** Measured rather than assumed: the sector's wall blocks present their inner faces at ±1.99, so a shell built to `CORRIDOR_HALF` stopped 0.18 short of them and left a strip of bare plaster running floor to ceiling down each side of the portal, with a wider strip again above the doors where the header ran out before the opening did. Building to 2.0 buries the shell edge inside the sector wall so there is no seam left to show.
+- **[WORLD] A Real Fixture Instead Of A Glowing Ceiling:** The first pass lit the chamber with a flush emissive panel, which read as a lightbox with no lamp in it and, at the intensity needed to beat the warm ambient, blew the whole room to white. The Checkpoint cage light is reused instead — housing, tube, end caps, cage bars — at **0.55** against the panel's 2.6. The shell and door materials also had their emissive dropped to 0.45; that lift was added to keep the steel out of the amber, and against a glowing ceiling the two were compounding. Cutting only the lamp would have left a dim room made of self-lit walls.
+- **[AESTHETICS] Doors Keep Their Warnings:** The warning triangle that used to live in the titanium texture is baked into the door map, as a dark tint rather than a solid fill so the brushed grain runs through it and it reads as painted onto steel. The hazard stripe is back as geometry on the meeting edge where the two leaves close.
+
+### Fixed
+
+- **[UI] The Call Button Had Never Changed Colour:** `InteractionController` computed `targetMat` from the airlock state on every frame and then dropped it on the floor — the red/green readout has never once rendered. Now applied, and the button mesh is named in `userData` rather than reached for by child index, since an index would silently start painting the housing the moment anything else joined that group.
+- **[WORLD] The Chamber Ceiling Was The Sector's, Not The Shell's:** Fitting the cage fixture meant moving the roof out of its way, and moving it to 3.00 let the corridor's own stained ceiling tile at 2.99 become the chamber's ceiling, quietly undoing the self-contained shell. The roof sits at **2.97** — a 20mm window with the tile hidden above it and the cage housing recessed into it, which is how a troffer mounts anyway.
+
+### Notes
+
+- **The airlock's two spotlights are gone and nothing in the shell casts.** The hard shadows thrown across the chamber came from two `fixtureData` entries with `isSpot: true` aimed straight down at the doors. The world-wide `isSpot` count is now zero.
+- **`buildCheckpointCageLight` stages its meshes for instancing with world matrices pre-baked.** `buildAirlock` adds straight to the chunk group, so the transform has to be decomposed back out of `matrixWorld` or every part of the fixture collapses onto the chunk origin.
+- **The switch still does nothing from `IDLE`, by design.** You interact with a *door* to get in; the switch is only read in `AWAITING_SWITCH`. Pre-existing and untouched, but now that the chamber is stripped to doors and a button, a button that ignores you on approach is more conspicuous than it used to be.
+
+## [v0.7.3] - 2026-08-02
+
+_The Texture Polish Update_
+
+### Added
+
+- **[WORLD] `src/world/BreakerPodium.js` — The Objective Breakers Are Podiums:** The three breakers the radar hunts were a rusted panel bolted to the face of a 1.5m metal column, which read as a texture swatch on a pillar rather than as a thing somebody built and somebody else operates. The cell is now an open pocket in the maze with a free-standing podium in it: plinth, ribbed stalk, collar, tilted console head, and a palm reader on dark glass with a procedurally drawn hand etched into it. Being free-standing is the point — the reader can be approached from any side, and nothing about placement needs to know what the neighbouring cells resolved to. A slim conduit runs from the head to the ceiling so the fixture still throws a silhouette down a fogged corridor; cutting the column to hip height with nothing above it would have made the objectives invisible at fog distance and turned the hunt into a stumble.
+- **[PLAYER] Breakers Are Held, Not Tapped:** `E` on a podium starts a 1.2 second palm scan rather than firing instantly. The plate blooms, a sweep bar crosses it, and a conic-gradient ring fills around the crosshair. The scan dies three ways — release the key, look away past a 0.70 dot product, or step beyond 3m — and nothing is committed until it completes, so an aborted scan has nothing to undo and leaves the world exactly as it found it. `SomaticInput` gained a `KeyE` keyup dispatch and an `event.repeat` guard, without which the browser's auto-repeat reads as a stream of fresh presses.
+- **[UI] The Crosshair Reports Scan Progress:** A masked annulus concentric with the crosshair, with the `[E]` prompt suppressed while a scan is live so two labels are not competing inside a 40px circle. Progress is quantised to whole percent, because the ring is a conic gradient and sub-percent precision would dirty a paint every frame of every scan for nothing visible.
+
+### Changed
+
+- **[WORLD] Light-Panel Breakers Moved Onto The Walls:** The incidental chunk breakers came off their own `structMat` columns and now hang flush on the yellow walls, keeping their instant throw — the palm reader belongs to the objective breakers alone, so seeing one means you have found what the radar wanted. Finding a wall to hang on needs neighbour knowledge the generic chunk generator does not keep, so `_buildChunkInterior` now records wall cells into a set as the loop resolves them. The loop is x-outer, z-inner, which means only the west and north neighbours are ever safe to ask about; a breaker takes whichever of those two is solid and is skipped entirely when neither is. Placement is probabilistic across a whole chunk, so losing the occasional candidate cell costs nothing and beats burying a switch inside a wall.
+- **[AESTHETICS] Procedural Texture Refactor:** Extracted the massive monolithic `ProceduralTextureFactory.js` into modular domain-specific classes (`TextureMechanics`, `OrganicTextures`, `SurfaceTextures`, etc.) grouped in `common/` and `sectors/` subdirectories for easier sector-specific maintenance. 
+- **[AESTHETICS] Mold Corner Spreading:** When wall mold hits an inside crease, it no longer stops dead at the seam. The engine now detects the perpendicular wall and spawns a dynamically rotated secondary decal. Since both share the exact same jittered origin but use different random scales from the atlas, they merge seamlessly into an asymmetrical fungal bloom wrapping across both faces.
+- **[AESTHETICS] Ceiling Stains Reworked:** Completely removed the dark, floating overlay meshes that were generating water stains on the ceiling. We now rely entirely on the native procedural stains baked into the ceiling tiles, which have had their alpha transparency values slightly boosted to pop a little more naturally without looking stamped-on.
+
+### Fixed
+
+- **[AESTHETICS] Metal That Rendered As Black Holes:** The breaker housings resolved to featureless black rectangles on lit yellow walls, and the diagnosis generalises: `pittedMetalMat` carries `metalness: 0.75` and this engine has no environment map, so a surface that physically-correct has almost nothing to reflect and returns almost nothing. The pipes read properly for one reason only — `_buildPipeMaterial` sits at `metalness: 0.05` and lets the scene lights do the work. Added `_buildBreakerPanelMaterial`, the same alloy authored for a flat panel instead of a cylinder: welded flange, four hex bolts, recessed brushed face, and the same chipped-paint and rust-run vocabulary so the two age as though they came off one rack. The door handle had the same disease at `metalness: 0.8` and is now dark painted steel at 0.15.
+- **[AESTHETICS] Cage Bars And Door Ribs Were Also Voids:** Same root cause, different fix. `env.structuralSteelMat` is deliberately untextured — the things wearing it are three-centimetre cage bars and eight-centimetre blast door ribs, and a map at that scale is noise nobody can read. What they needed was never a texture, it was a lighting response.
+- **[WORLD] Missing Ceiling Tiles No Longer Cast Shadows:** The engine generates missing ceiling tiles by placing a black square geometry flush with the ceiling. Because solid geometries default to casting shadows when instanced, these "holes" were blocking the room's global lighting. Added a custom `userData.noShadow = true` flag to the `ceilingHoleMat` material in `StructuralBlueprints.js` and modified the geometry merging loops in `Environment.js` to respect it. Light now shines straight through the missing tiles to the floor beneath.
+
+## [v0.7.2] - 2026-08-02
+
+_A Hand To Hold It_
+
+### Added
+
+- **[PLAYER] The Compass Is Held In A Hand:** A floating instrument reads as a HUD element drawn in perspective no matter how good the model is, because nothing in the frame explains why it is there. The case now sits at the origin of a rig with a right hand built around it: a palm slab behind the case, a rounded heel where it meets the wrist, four fingers rising off the far edge and curling forward over the top rim, a thumb with its pad on the near-left rim, then wrist, cuff and sleeve. The sleeve does more work than its polygon count suggests — a bare forearm running off the bottom of the frame reads as a floating limb, while a cuff terminates the arm at a garment and the eye stops asking.
+- Fingers are chains of nested joints rather than three rotated sticks, so curls compound the way knuckles do, with a sphere at every joint and a tapering radius down each digit. Segment lengths, curls and base heights are varied per finger; the little finger is shorter, set lower, and comes to rest against the side of the case instead of reaching the rim, which is what a little finger does. Verified: index, middle and ring tips land at y 0.077 to 0.084 against a case rim at 0.085, sitting just in front of the glass at z 0.026 to 0.030, so they break the bezel silhouette without covering the dial.
+- **[PLAYER] Skin Is Mottled, Not Flat:** A procedural 128px canvas of warm and pale blotches with sparse short creases. A single albedo across a hand this close to the eye reads as a mannequin regardless of the geometry under it.
+- **[PLAYER] The Compass Toggles On `M`:** Always-on was wrong for an instrument you are meant to raise. Raising and lowering is a movement rather than a visibility flag: the rig eases on a smoothstep, drops 0.46 and rolls out of the wrist on the way down, and only stops rendering once it is genuinely below the frame, so there is no pop at either end. Lowering is slightly faster than raising. It refuses to raise while a document is open and stows itself on death.
+
+### Fixed
+
+- **[UI] The Menu Moved To Tab, Because M Was Firing Twice:** `Environment.js` bound the settings panel to a bare `e.key` of `m`, so the new compass toggle opened the menu on the same press. The menu is now on `Tab`, whose own default of focus traversal is already suppressed by the handler's existing `preventDefault`, and `Tab` has been added to `PREVENT_KEYS` alongside it.
+- **[UI] The Menu No Longer Opens While You Are Typing:** Pre-existing and unrelated to the collision. The old binding matched `e.key === 'm'` on a document-level listener with no target check, so typing any word containing an M into the seed field toggled the settings panel mid-word. The handler now ignores events originating from an `INPUT`, `SELECT` or `TEXTAREA`.
+- **[PLAYER] The Thumb Was Solved, Not Eyeballed:** The first pass leaned the thumb inward at `-0.92` on Z. Composing that lean with the joint curl through Euler XYZ walked the fingertip to a radius of **0.003** — dead centre on the dial, squarely over the needle pivot, hiding the one thing the instrument exists to show. Caught by computing the actual transform chain rather than trusting the two-dimensional estimate that produced it. The replacement values put the tip at radius 0.089 against a case radius of 0.085, so the pad rests on the outside of the rim.
+
+## [v0.7.1] - 2026-08-02
+
+_The Threshold Compass_
+
+### Added
+
+- **[PLAYER] `src/player/Compass.js` — A Second Instrument, Answering A Different Question:** First-playthrough feedback was that a lost signal is unrecoverable and that the hunt never routes anywhere near a sector. Both are true and they share a cause. `Environment.js` builds the entire radar readout as `${nearestDist.toFixed(1)}m` — distance and nothing else, no bearing anywhere in the system. The player is meant to triangulate by walking and watching the number move, which the README says out loud, but in fog with blind doglegs that makes every lost signal a random walk. Past 1000m it degrades to `WEAK - RELOCATE`, which asks you to relocate without saying where. Separately, confirmed: the radar targets unvisited POIs while `_breakerHuntHops` lasts and then the nearest inactive `exit_switch`. Macro zones are never targets, the sole exception being the Annex during exit phase.
+- The fix keeps the two instruments opposed rather than fixing the radar. The radar stays distance-only and stays scrambleable, because that unreliability is where its whole character lives. The compass knows nothing about objectives, cannot be scrambled, and only ever points at the nearest sector threshold. A lost signal now means walking to a sector, re-establishing position against a fixed landmark, and resuming the hunt from a known place.
+- **[PLAYER] Built As Held Geometry, Not A HUD Overlay:** Parented to the camera, so it inherits head bob, lean, squeeze FOV and the full post-processing stack for free and is subject to darkness like everything else. Brass case, torus bezel and lug, procedurally drawn dial with 72 graduations, cardinal marks and foxing spotted across the face, glass at 17% opacity, and a needle on a pin. Only the needle carries luminous paint — with the torch off the dial is as dark as the room. The camera is added to the scene on construction, since children of a camera do not render unless the camera is itself in the graph and it never needed to be until now.
+- **[PLAYER] The Needle Is A Damped Spring, Not A Lerp:** Stiffness 26 against damping 6.4, so it overshoots a hard turn and hunts before settling, plus a jostle term scaled by player speed. A needle that eases perfectly to its mark reads as a HUD element drawn in perspective. Bearing is derived from world angle minus camera heading, where heading is `yaw + π` because three.js cameras look down their own -Z. Verified across five headings: target ahead resolves to 0°, east to -90° (right), west to +90° (left), and a 90° left turn correctly moves a formerly-ahead target to the right.
+
+### Notes
+
+- **The compass remembers thresholds after they unload.** Pointing only at `macroZones` would blank the needle the moment the nearest sector left the load radius, which is precisely when a lost player needs it. It reads `_macroChunkHashes` instead — the standing record of every macro chunk the seed has claimed, pruned only on reseed and never on chunk unload — and rederives bounds from the chunk key with the same arithmetic `buildChunk` uses. Loaded zones still take priority and use the bounds the world actually registered.
+- Unloaded macro chunks cannot be *predicted*, only remembered. `isMacroStructure` draws from the chunk's seeded PRNG mid-sequence and then consults `_macroChunkHashes` for minimum spacing, so which chunks become sectors is path-dependent on build order by design. The compass can only point at thresholds the world has already committed to.
+- On a fresh seed that has not yet produced a single macro zone the needle has nothing to hold and wanders on a slow sine. It is hidden entirely while reading a document or on death.
+
+## [v0.7.0] - 2026-08-02
+
+_The Corroboration Update_
+
+The engine had two loops running the full length of a level that touched at exactly one point. Power restoration sent you after breakers; the case file sat in three sectors being optional. They met for the first and only time at the Inquest terminal, where a sealed file named the correct verdict outright and made every document in the wing redundant. This release couples them. Documents now assert claims, claims are settled by walking to a second sector, the records room lock has to be assembled out of three separate facts, and nothing anywhere tells you the answer.
+
+### Added
+
+- **[NARRATIVE] `src/narrative/CaseFiles.js`:** The authored contents of the cold case, separated from the machinery that deals them. StoryEngine owns shuffling, assignment, thread bookkeeping and progress; CaseFiles owns what the documents say. They change for different reasons and at wildly different rates, and a writer editing a memo should not have to scroll past a Fisher-Yates shuffle to find it.
+- **[WORLD] `src/world/NarrativeProps.js`:** Shared placement so a sector can drop paper and recorders in two lines, with optional surface height and scatter width so the same helper lands a document on a floor, a desk or a table top. The module has no view of the maze by design and documents that: callers must only invoke it from a branch they have already cleared as walkable. Budgeted per chunk hash at three documents and one recorder so no sector can carpet itself in paperwork.
+- **[NARRATIVE] Eight Sectors Stopped Being Scenery:** Incinerator, Boardroom, Server, Checkpoint, Atrium, Clinic, Maintenance and Chasm had full geometry, foley, hazards and room tone, and zero narrative payload. Each now carries a pool written against its own institutional voice — combustion logs and charge-door weights, quarterly minutes and a seating chart one chair long, thermal exceptions on a rack that was never powered, decon gate counts that do not reconcile, a planogram being corrected after the fact, an intake form for a patient who could describe the route and not walk it twice, a shaft that measures differently going down than coming up, and a load certificate that reads backwards. Eleven sectors are now live sources.
+- **[NARRATIVE] Tapes Are Sector-Bound:** Every sector holds exactly one recorder with its own line, dealt only to `TAPE_` objects found in that sector, each carrying a thread. A second recorder in the same sector has nothing left to play and falls through to that sector's paper.
+- **[NARRATIVE] The Elevator Release Key:** The records room no longer holds the sealed Finding of Fact. It holds a brass key that arms the exit machine. Exit sector manifestation and radar routing both gate on `inventory.hasExitKey` rather than the old `hasVisitedAnnex` boolean, so the reason the elevator will not move is an object the player can hold rather than a flag they tripped by walking through a door.
+- **[NARRATIVE] Ephemera, And The One Room Where Paper Is Just People:** A second class of document that carries no thread, settles nothing, costs nothing to read, never enters the terminal archive and does not move DATA RECOVERED. Eight pieces spawn in the extraction bunker, one on each chamber cell ringing the elevator car: a shift rota with one name on every weekday, a coffee fund nobody has touched since the disappearance, a debrief script with step four scratched through the lamination, a birthday card with eleven signatures, eleven complaints about nine seconds of hold music, a lost and found holding a cold wedding ring, a hand-drawn guide to folding a hazmat suit whose fifth panel is the word PATIENCE, and a note from the custodian to whoever got further than he did. Dealt round-robin, so eight desks read as eight different notes.
+- **[UI] The Battery Cell Shrinks:** `#battery-tension`, a hazard-striped overlay that eats the battery indicator from the right in proportion to `linguisticDarkMatter`. The player watches capacity disappear rather than reading a second number for it.
+
+### Changed
+
+- **[NARRATIVE] Reading Was Never Actually Costing Anything:** Closing a document deducted a flat `0.15` coherence. Coherence regenerates passively at up to `0.24/sec` standing still in a lit room with no anomaly pressure, so the entire sanity price of the case file was repaid in roughly six tenths of a second. The document layer was inert: no cost, no return, and no reason to engage with it beyond the memos carrying the access code.
+- **[METABOLIC] Unverified Reading Pins The Flashlight Ceiling:** Reading a tagged document you cannot yet verify adds `7.0` to a new `player.narrativeTension` stock, capped at `40.0`, which floors `linguisticDarkMatter` from below. Ordinary paranoia-derived dark matter bleeds off at `1.5/sec` in a lit room; narrative tension does not. It sits on the battery ceiling until it is settled. Six unverified reads and the flashlight will not charge past 60%. The cap sits below the global `50.0` ceiling deliberately, leaving ambient paranoia headroom to stack on top.
+- **[METABOLIC] Corroboration Is The Payout, And The Sector Is The Unit:** A thread resolves the first time two **independent sectors** assert it. Two impound tags naming the same person do not corroborate each other, and neither does a tape and a memo pulled from the same room. An earlier cut keyed this on document *category* and claimed verification cost traversal; it did not, because `AnnexSector` spawned recorders tagged `zone: 'AUDIO'` and the Annex could therefore corroborate itself without the player leaving the wing. Settling a claim refunds `16.0` tension, returns `0.12` coherence, and heals `6.0` maxStamina — the last of which matters because maxStamina degrades permanently under sprinting below `0.2` coherence and otherwise only recovers while resting in light.
+- **[METABOLIC] Ephemera Runs The Transaction Backwards:** Case material costs a coherence flinch and, unverified, pins the ceiling. Ephemera returns `+0.06` coherence and nothing else. Documents print `>> NOT CASE MATERIAL.` so the distinction is legible on sight.
+- **[NARRATIVE] The Records Code Is Assembled, Never Issued:** No document anywhere in the wing prints the four digits. The lock is the last two digits of the year the slab was poured, followed by the impound pen that has never shut, two digits each. Three threads carry the three legs: `CIPHER` states the rule, `EPOCH` the year, `PEN` the pen. The old `CODE` thread is gone. Verified across 600 seeds: no document, tape or finale ever contains the literal access code, every code is well-formed, and every leg is sourced from at least three sectors so no shuffle can produce an unopenable records room. Across three random sectors a player holds all three legs only 44% of the time, so the door reliably costs a fourth or fifth.
+- **[NARRATIVE] The Tell Is Sourced Across Five Sectors:** The seeded foreshadow was three documents in three fixed pools. It is now five, one apiece in Annex, Archive, Server, Clinic and Chasm, each authored per truth. A player who settles TELL from two of those five has triangulated the verdict without ever opening the records room.
+- **[NARRATIVE] The Inquest Stopped Grading The Player:** `★ MATCHES SEALED FINDING` is gone, along with the sealed Finding that produced it. The hint reports how many claims are settled and across how many sectors, and says plainly when filing would be a one-in-three guess.
+- **[UI] Keypad Denials Name The Missing Leg:** A wrong entry reads `DENIED — NO RULE / YEAR / PEN` against whichever legs are absent from the record, held for 1.4s instead of 0.8s. It never reports which digits were wrong. A player holding all three legs who still cannot open the door has an arithmetic problem, and that one is theirs.
+- **[NARRATIVE] Code Anchoring Selects On Thread, Not Substrings:** `_anchorCodeFragments` matched hardcoded prose fragments. It now floats any document tagged with a lock leg toward the front of its own pool, so new code-bearing memos need no change there.
+- **[NARRATIVE] `caseStrength()` Counts Breadth Honestly:** Sources are recorded before the settled check, so a claim confirmed across five sectors reads as a stronger case than the same claim confirmed across two. An earlier cut stopped recording once a thread settled and reported a strength of 3 on a full eleven-sector sweep.
+- **[NARRATIVE] `totalTemplates` No Longer Counts The Finale:** The finale text has no object in the world dealing it, so counting it kept DATA RECOVERED permanently short of 100%. The `FINALE_` branch survives as a dormant fallback.
+- **[AESTHETICS] Wood Albedo Lifted From 21-29% To 30-39% Lightness:** The grain was not failing to light. It was being multiplied into black by two dark values at once. `_buildWood` filled each board at a true walnut albedo of roughly `(0.28, 0.20, 0.14)`, and the engine's fill is a `HemisphereLight` whose ground colour is `0x3d3520` — `(0.24, 0.21, 0.13)`, nearly black. A downward-facing board resolved to `0.28 × 0.24 × 0.65` = **RGB (11, 7, 3)**, and every grain, pore, ray and stain layer is drawn at low alpha over that fill. Measured, not estimated: a vertical face goes from RGB (30,20,9) to (43,28,13), an upward face from (49,32,16) to (70,46,23), and the lightest board reaches (56,36,17) and (90,60,30). Hue and saturation are untouched and the `rand()` call count is unchanged, so the seeded grain pattern is bit-identical. Only its value moves.
+- **[WORLD] Atrium Darkness Pass:** `ambient` dropped from `0.10` to `0.00` and `fog` from `0.20` to `0.12`, completing the v0.6.2 premise that the vending machines are the sector's entire lighting budget.
+- **[WORLD] Checkpoint Air Cleared:** `fog` dropped from `0.05` to `0.01` and `ambient` from `0.65` to `0.55`.
+- **[AESTHETICS] The Atrium Aisle Smear Is Lit Geometry Now:** The `UNLIT` dial left open in v0.6.3 is resolved. The smear is a `MeshStandardMaterial` with a low emissive floor rather than a `MeshBasicMaterial` that ignored the scene, so it still glows faintly where nothing else does but obeys distance and dark instead of burning at constant value. Note when tuning: `vertexColors` multiplies `diffuseColor` and never reaches `totalEmissiveRadiance`, so the geometry's height falloff governs the diffuse only and the emissive floor recedes on fog and distance instead.
+- **[AESTHETICS] The Smear Palette Is Weighted, Not Uniform:** The previous flat split is why it came out beige. It ran shelf-face 44% of the time and picked uniformly from five box colours for the rest, two of which are themselves beige, so 52% of the canvas was one hue and only 24% was red, green or blue between them. A supermarket shelf seen head-on is almost entirely product; the shelf survives as slivers between facings, not as the majority surface. Now 11% shelf, 8% gap, and the rest product with red, green and blue at roughly 20% each. Saturation is raised over `productBoxMats` rather than copied from it, because those are authored to sit in a lit room where the eye has a whole box to judge, and a two-inch vertical streak at forty metres under a vending machine's cyan cast has no such context and collapses to grey-brown. Each family spans three values so a run of adjacent facings varies the way stock on a shelf does.
+
+### Fixed
+
+- **[COLLISION] Checkpoint Side Rooms Could Only Be Entered Crouched:** The hazard stripe over every side room door was registered as collision geometry. It is a `0.14` tall box centred at `y = 2.5`, putting its underside at **2.43**, and `PlayerController` forces a crouch whenever headroom falls below **2.5**. The doorway was never the problem — the header clears at 2.65 and the jambs leave a full 1.4 of width. The player was walking into seven centimetres of paint. Now staged as decor, matching the pattern the Clinic crash rails already use and the reasoning already written in that file: a lip you cannot walk past is worse than no lip at all.
+- **[COLLISION] Checkpoint Suit Racks Forced A Crouch Along Their Whole Length:** `suitRack` stages its posts as decor and then registered the rail itself as collision, an inconsistency inside a single function. The rail's underside sits at **2.32**, so walking the length of a hanging clothes rack put the player in a crouch under a rail that clears seven and a half feet.
+- **[COLLISION] Incinerator Ceiling Grilles Caught The Player By Six Centimetres:** The ember grilles are `0.12` thick and centred at `y = 2.50`, underside at **2.44**. Both spawn on the duct spines running the length of a through-corridor, so crossing a gallery meant repeatedly popping into a crouch under something flush with the ceiling. The sector's duct **risers, collars and end caps stay collidable**: a riser physically drops in from 1.4 and ducking under it is the correct read. The rule is a distinction rather than a height — geometry that descends into the room is solid, geometry that only reads as ceiling is not.
+
+### Known Limits
+
+- **Downward-facing wood is barely improved and cannot be fixed from the material.** The same measurement puts an underside at RGB (12,7,3) before the albedo lift and (17,10,4) after. The hemisphere ground term is the binding constraint on any surface facing the floor, and even a pure white ground colour would cap that underside at RGB 46 against this albedo. The upside-down dinette POI is the worst case in the game, since every face it presents points down or sideways by design. Fixing it means raising the hemisphere ground colour, which lifts every underside in all twelve sectors.
+- **A single tidy pass tops out at 58 of 63 documents.** The DEFAULT pool only deals as overflow when a sector's own pool runs dry. Since the sector bag reshuffles and sectors recur, a long enough run does reach it, so 100% is achievable but not on one pass.
+- **Boardroom and Checkpoint place paper on furniture rather than floor.** Neither generates from a maze grid, so neither has a single cleared-floor branch to hook. Boardroom lands documents on the conference table top at `y = 0.925` with scatter narrowed to 1.0; Checkpoint places into the side room its own builder just carved, narrowed to 0.9 to clear the door stubs and frame.
+
+## [v0.6.3] - 2026-08-01
+
+_The Walnut Panelling & Self-Shadowing Floor Update_
+
+### Added
+- **[WORLD] Atrium Aisles Fail Upward Into A Texture Smear:** The aisle uprights are authored 14 metres tall and only the bottom 2.92 of that is shelving. Everything above it was `shelfMat` — a flat `0xc9bd9e` with no map on it whatsoever — stacked in 3.2m bands, which made the tallest structure in the sector also the only surface in the game with literally nothing on it. Replaced with the failure a renderer actually has when geometry outruns its texture: the last valid scanline is held and smeared up the surface indefinitely. The aisles now stop being shelving at the cap and continue as an artifact to `STRUCTURE_TOP_Y`, terminating where the sector's own structure does rather than at a ceiling nothing else in the room shares.
+- Built the way the real artifact is built, which is why it reads as one rather than as striped wallpaper. `_buildAtriumSmear` authors a canvas that is one scanline of information and a lot of vertical nothing — a readable shelf edge at its foot in run-length blocks drawn from the aisle's own `productBoxMats` palette, and every column above holding its colour unchanged. The material clamps T, so past the canvas the top row repeats out to whatever height the geometry asks for. `BoxGeometry` UVs are re-derived from each vertex's own height as `rise / SMEAR_SOURCE_SPAN` rather than the 0..1 a box ships with, which pushes v past 1 within about a metre and hands the rest of the column to the clamp.
+- `NearestFilter` on magnification, because a stretched texel is hard-edged. Letting it interpolate gives a soft airbrushed gradient, which is what a deliberate effect looks like and precisely not what a broken one does.
+- Lighting model is a single constant, `UNLIT`, at the head of `_buildAtriumSmear`, currently `false`. Unlit is a `MeshBasicMaterial` that ignores the scene entirely and keeps burning at constant value while the room falls away around it — the purest read of the artifact, and uniform enough looking up the columns that they converge and fade as one. Lit is a `MeshStandardMaterial` with `emissiveIntensity: 0.14` routed through the map, which puts the columns back in the room: they take light from the vending machines, so some are bright and some are black, and the effect reads more as very tall striped structures catching light than as a renderer failing.
+- The tradeoff is the sector's floor of darkness. Atrium runs at `ambient: 0.0` and the v0.6.2 work made the vending machines its entire lighting budget; unlit, the aisles are visible with the flashlight off and no machine in range, which is a real change to how dark the room may get. Lit restores it. The canvas palette carries a `g` gain that compensates in both directions, since an unlit surface sits at full value wherever it is drawn and a lit one is multiplied by an incident level that is frequently zero.
+- Height falloff is carried by vertex colours, not by the texture, because clamping means no vertical gradient can come from the texture by definition — every row above the canvas is the same row. Without it the smear arrives at 50 metres as bright as it left the shelf and reads as a solid painted mast. The exponent sits above 1 so the column loses most of its value in its first third and then trails, which is what makes it recede rather than merely stop. Worth knowing before tuning the lit variant: `vertexColors` multiplies `diffuseColor` and never reaches `totalEmissiveRadiance`, so that falloff applies to its diffuse only and its emissive recedes on fog and distance instead — which is why the two variants fade differently rather than identically at different strengths.
+- Staged rather than passed to `addGeometry`, so it owns no collider. The `spine` already blocks the aisle at head height, and handing the spatial grid a 50-metre box to represent a rendering error is the kind of thing that later presents as a physics bug with no visible cause. Two cached geometries (one per orientation) let `_compileInstances` collapse 194 columns into 2 draw calls in a typical chunk.
+- **[WORLD] Checkpoint Walnut Panelling:** The Checkpoint had its own floor and its own ceiling — basket-weave parquet below, pressed tin above — and then borrowed the generic `structMat` for the one surface actually at eye level, so the sector read as a concrete bunker somebody had installed a nice floor in. `_buildCheckpointWall` supplies the missing third surface: American black walnut raised-and-fielded panelling with a plinth, a dado rail at 0.95m, fielded panel courses above and below it, and a cornice. Wired through `checkpointWallMat` on the sector perimeter, the solid interior blocks, and the room door stubs in `SetPieces.buildCheckpointRoom`, each behind an `|| env.structMat` fallback.
+- Height-aware in the manner of `_buildClinicWall` — `buildWall` maps v across the full 3-unit wall and the texture is clamped vertically, so canvas y is an absolute elevation rather than a tiling coordinate. A dado rail that tiles is a stripe. The canvas is 512x1024 rather than the square used elsewhere in the file, because every feature that sells panelling is a horizontal moulding a few centimetres deep and at the Clinic wall's 512 height a 25mm bead is four pixels and dissolves into the dither; 341px/m puts it at eight.
+- Two bays per canvas at `repeatX: 2`, not one at 4. Panelling is repetitive by nature and tiling it is not the error, but the cathedral figure is a landmark and at one bay per canvas the identical peak recurring every metre was the only thing the eye tracked. A second bay drawing from the same seeded stream halves the visible period for no additional memory, and the horizontal density it costs (256px/m rather than 512) lands closer to the vertical 341px/m anyway.
+- Three maps rather than the usual two. Old varnish is the whole read on wood: the dado rail and cornice stay semi-gloss where hands and sleeves reach them while the panel fields have gone chalky, and only `roughnessMap` carries that — the same point `_buildClinicRail` makes about semi-gloss vinyl standing against flat wall paint. Without it this is brown concrete. Generation costs 25–34ms once at boot; three 512x1024 maps is 6MB resident.
+- Two things were got wrong first and are worth recording. The grain ran at roughly four lines per centimetre of board and produced corduroy — past a certain density the eye stops resolving individual grain and integrates the lot into a flat woven tone, so wood wants mostly figure with a little line work over it rather than the reverse. And the cathedral rings were built by scaling half-width about a shared apex, which splays the legs outward and reads as a firework; successive rings have to be vertical translations of one curve so the flanks stay parallel and resolve into ordinary straight grain away from the peak, which is what a cathedral actually is.
+- Palette is deliberately desaturated. The obvious first guess for walnut is a warm chocolate near `[74, 51, 36]`, but that is a red-brown that reads as sapele the moment a tungsten fixture hits it, and it sat at almost exactly the hue of the Checkpoint's golden oak parquet — the wall and floor collapsed into one warm mass and the room lost its depth. The shipped `[72, 54, 45]` is the cool, faintly purple grey-brown black walnut actually is, and cooling the wall is what puts the floor back underneath it.
+
+### Fixed
+- **[WORLD] Sector Tiling Never Aligned To The Cell Grid:** Every sector floor and ceiling laid its tile pattern at a size that does not divide the 4-unit cell, so no wall in the game could meet a tile edge and every wall in every sector cut a tile, panel or parquet block somewhere across its middle. The surfaces read as wallpaper the architecture had been dropped onto rather than as floors and ceilings the rooms were built on.
+- The arithmetic is the same everywhere. A sector foundation or ceiling is the inner chunk, `(chunkSize - 2) * cellSize` = 56 units, and a canvas carrying `T` tiles per axis at `repeat: R` puts a tile at `56 / (R * T)` units. Alignment requires that to divide `cellSize` a whole number of times, which reduces to a single rule: **`R * T` must be a multiple of 14.** Not one of the shipped values satisfied it. Corrected repeats, chosen as the value in each admissible family nearest the existing look so nothing changes size by more than 14%:
+
+| surface | R | u/tile before | u/tile after | per cell |
+|---|---|---|---|---|
+| Checkpoint floor (parquet) | 12 → 14 | 1.167 | 1.000 | 3.43 → 4 |
+| Clinic floor (VCT) | 20 → 21 | 0.350 | 0.333 | 11.43 → 12 |
+| Atrium floor (VCT) | 16 → 14 | 0.875 | 1.000 | 4.57 → 4 |
+| Archive floor | 16 → 14 | 0.438 | 0.500 | 9.14 → 8 |
+| Clinic ceiling | 23 → 21 | 0.609 x 1.217 | 0.667 x 1.333 | 6.57/3.29 → 6/3 |
+| Checkpoint ceiling (tin) | 32 → 28 | 0.875 | 1.000 | 4.57 → 4 |
+
+- Several of these land closer to the real material than the old values did, which is a reasonable sanity check on the rule rather than a coincidence: the Clinic floor moves to a third of a unit against the 12-inch VCT it imitates, and the Clinic ceiling keeps its 2:1 ratio at 0.667 x 1.333 because 600x1200 mineral fibre is what that proportion is *for*. The Checkpoint ceiling also returns to the convention `ceilMat` already states in `Environment` — "64-unit chunk plane / 16 / 4 tiles per canvas = 1 unit per tile" — which it was the only ceiling in the game not following.
+- The derivation is recorded in a comment at `_buildCheckpointAssets` and cross-referenced from the other five sites, because these are bare integers whose correctness depends on `chunkSize` and `cellSize` and which would break silently if either moved.
+- Left alone deliberately: `tileMat` (Exit foundation, Boardroom fallback) is misaligned by the same measure at 3.5 units against a 4-unit cell, but it is also applied to per-cell floor planes in `StructuralBlueprints` and `SetPieces` that are roughly 4 units square with their own 0..1 UVs, where the same repeat means something entirely different. Retuning it for the foundation would silently rescale those. It needs its own texture or its own repeat before it can be fixed.
+- **[RENDERING] Floors Cast Their Own Shadows Onto Themselves:** Reported as horizontal banding across the Clinic and Atrium floor and wall textures that crawled as the player moved toward or away from a fixture. Both the sector foundation (`Environment._buildChunk`) and the base chunk floor are single-sided `PlaneGeometry` carrying `castShadow = true` *and* `receiveShadow = true`, and the materials on them — `clinicFloorMat`, `atriumFloorMat`, `carpetMat` — each overrode `shadowSide: THREE.DoubleSide`. Three's default for a `FrontSide` material is `BackSide` precisely so that a surface's own front faces stay out of the depth map it is about to test against; `DoubleSide` defeats that guard, the lit face compares against its own depth, and wherever `shadow.bias` (`-0.0002`) loses the surface breaks into acne. The bands read as horizontal rather than as noise because a floor is viewed at a grazing angle, so the depth error gradient runs along the view direction and the failures land in stripes perpendicular to it. They crawled with distance because `LumenGrid` requantises the map constantly — swapping `shadow.camera.far` between `20` and `150` for lighthouse fixtures, lerping `light.distance` toward `_currentReach` every frame, and reassigning shadow slots by proximity under a per-frame forced-update budget. Every one of those changes the depth encoding, which is why the pattern tracked player movement rather than sitting still.
+- Fixed by setting `castShadow = false` on both planes, which is free: a ground plane has nothing beneath it, so anything it wrote into a shadow map landed on geometry no one can see. This matches the chunk ceiling, which has carried `castShadow = false` since it was written. The three `shadowSide` overrides were stripped as well — not because they still do damage once the planes stop casting, but because leaving them in place re-arms the bug the moment anything turns casting back on.
+- Worth recording that the diagnosis was already written down in this repo. `_buildClinicWall` carries a comment describing this exact failure — *"DoubleSide writes this wall's own front faces into the shadow map, so the lit face tests against its own depth and breaks into acne — horizontal bands that crawl as the mip level changes when you walk toward it"* — and declines the override on those grounds. The wall was fixed; the floor it meets was not, so the sector kept half the bug and the note explaining it.
+- Why these two sectors and not the others: the Clinic floor is high-albedo white sitting directly under ceiling panels at 2.8m, which shows the acne at maximum contrast, and the Atrium runs at `ambient: 0.0` with vending spots at `spotAngle: Math.PI / 2.15` — a shadow camera near 167° fov, where texel density toward the cone edge is already as thin as it gets in this engine before self-shadowing is added on top of it. Every other sector had the same defect and simply lacked the lighting to show it.
+- Audited the four remaining `shadowSide: THREE.DoubleSide` overrides (`tileMat`, `clinicMat`, `clinicCeilingMat`, and the Incinerator diamond plate). All sit on ceiling planes or sector foundations, none of which casts after this change, so they are inert rather than latent. Left in place; `DoubleSide` is still the correct override for single-plane geometry that would otherwise cast nothing at all.
+- **[DOCS] Changelog Drift on Spot Shadow Resolution:** The v0.6.2 entry below records spot shadow maps being raised to 2048. `LumenGrid` sets `1024`, with a comment explaining the walk-back — the PCF kernel is measured in texels, so 2048 resolved the combing and then returned edges harder than `PCFSoftShadowMap` was meant to produce, and halving it doubles the kernel's world-space footprint while still leaving four times the texel density of the original 512. The code comment is the later decision; the changelog was never updated to match. Recorded here rather than edited into a shipped section.
+
+## [v0.6.2] - 2026-08-01
+
+_The Soda Machine & Slow Pupil Update_
+
+### Added
+- **[LIGHTING] Atrium Vending Machines Are Now Actual Light Sources:** `buildVendingMachine` created an emissive panel material and stopped there. `LumenGrid` does not discover emitters by scanning the scene — it reads `env.fixtureData`, an explicit registry every other lit prop in the game signs into — so the soda machines were the one emissive surface in the codebase that never registered, and an emissive material in three.js is a surface that *looks* bright while emitting nothing. With `ATRIUM` authored at `ambient: 0.0`, that left the flashlight as the sector's only real illumination. Now registered as a fixture with `distance: 13.0` stated explicitly rather than inherited (`LumenGrid`'s slot defaults drop from 20.0 to 10.0 past the eighth fixture, and a machine that halves its throw when a ninth comes into range reads as a power fault), and `emissiveIntensity: 2.2` passed through — without that override `LumenGrid`'s steady-state branch overwrites the authored glow with its flat `0.4` default on the first frame. The material's `emissive` also moved from `0xffffff` to `0xd8f2ff`: `LumenGrid` copies that uniform tint into the light colour rather than sampling the `emissiveMap`, so pure white was throwing clinical light into a room lit by nothing else.
+- **[SOMATICS] Pupil Adaptation:** The glare vignette held at full strength for as long as the player stared at a fixture. Added `Environment.pupilAdapt` (0..1), driven from the smoothed stimulus and applied once on the way out to the shader — deliberately *not* driven from the attenuated value, since feeding the output back into the driver makes each term suppress the other's input and the glare settles into a limit cycle instead of a steady state. Constriction runs at `0.80`/s against dilation's `0.28`/s, preserving the real asymmetry where the pupillary reflex closes down far faster than photopigment recovery in the dark reopens it; the practical result is that looking away from a machine leaves the concourse dimmer than you left it for several seconds. Uses `1 - exp(-rate * dt)` rather than this file's usual fixed lerp coefficient, because a frame-rate-dependent blend is survivable across a quarter-second and not across a multi-second one — an untreated lerp adapts roughly five times faster at 144fps than at 30fps, which would read as a framerate tell rather than a physiological effect. `dt` is derived from the elapsed clock `updateLights` already receives and clamped at 0.1s, since a backgrounded tab returns one enormous stride that would otherwise snap the pupil fully open or shut on the frame the player alt-tabs back in.
+- **[SOMATICS] Dark Adaptation Loss (Exposure Dimming):** The second half of the same reflex — an eye stopped down to survive a bright panel has given up the dark. Applied to `toneMappingExposure` rather than the sector ambient for two reasons: exposure is retinal sensitivity, which is what a pupil actually changes, whereas ambient is how much fill light is in the room and staring at a vending machine does not alter that; and more decisively, `ATRIUM` declares `ambient: 0.0`, so scaling it would have done precisely nothing in the one sector the feature was built for. `PUPIL_MAX_DIM` is `0.30` against the glare term's `0.85`, since exposure is global and takes the flashlight, the panels and the floor down with it — roughly half a stop, which reads as your eyes lagging rather than as the lights failing (an event the game already owns via `darknessPressure`).
+- **[AUDIO] Atrium Muzak:** The muzak sequencer, chord set and melody already existed but were wired exclusively to `ANNEX`. Extracted the four numbers that actually differ between rooms into a module-scope `MUZAK_PROFILES` table (`gain`, `beat`, `cutoff`, `wobble`) so a third sector is a line of data rather than another arm of a conditional. `ATRIUM` runs `cutoff: 210` against `ANNEX`'s `500`, `beat: 0.72` against `0.50`, and `wobble: 34` against `15` — the same recording, heard across a concourse large enough to swallow it, on a transport that is audibly failing.
+- **[PARTICLES] Atrium Dust Profile:** `ATRIUM` had no `dust` block and inherited the defaults. Every value in the new profile is driven by one constraint: the dust cloud is a `PointsMaterial`, which takes no lighting at all, so its `color` *is* its brightness unconditionally. At `ambient: 0.0` a white mote glows exactly as hard standing in pitch darkness as it does in front of a vending machine, which reads as screen dirt rather than atmosphere. Hence the dim cool grey (`0x8fa4b0`), chosen to sit near the vending panels' cast when lit and disappear into the fog when not. Sizes raised from the `0.05`/`0.08` default to `0.16`/`0.20` because a room fourteen balcony tiers tall needs motes large enough to register as suspended in a volume, with `turbulence: 0.45` scattering the settle speeds so the space reads as having moving air in it.
+- **[TOOLS] Debug HUD Glare & Pupil Readout:** Added `GLARE` and `PUPIL` lines reporting raw stimulus, smoothed stimulus, shader-facing output, adaptation percentage, live exposure, the camera-to-fixture dot product and the fixture distance. The glare chain has five gates in series — fixture present, distance over 1m, aim inside the `0.95` dot cone, beam alignment, and an occlusion raycast — and when it misbehaves every one of them produces an identical symptom, which makes the failure impossible to attribute by inspection.
+
+### Changed
+- **[AUDIO] Spatial Delay Routed Post-Master (Aux Send):** The delay was fed only by `mainGain` — the rumble, whine and kinetic bed, whose gain sits between `0.003` and `0.013`. Everything else in the graph (footsteps, muzak, every foley event, the sector noise beds) connected straight to `masterGain` and never reached it, so each sector's `delay`/`feedback` pair was describing the acoustics of the drone alone. That is why a marble concourse could be authored with the longest tail in the game and still return bone-dry footsteps. Restructured as `masterGain → reverbSend → spatialDelay ⟲ feedbackGain → destination`, which picks up every voice present and future without a source ever having to know the reverb exists, and keeps `setVolume` scaling wet and dry together since `masterGain` sits upstream of the send. The wet return goes to `ctx.destination` rather than back through `masterGain`: that path is legal (WebAudio permits a cycle containing a `DelayNode`) but would stack a second feedback loop on top of `feedbackGain` whose combined gain then varies with the master volume slider. Added a per-sector `wet` send level, defaulting to `0.12` — deliberately low, since a feedback delay has a steady-state gain of `1 / (1 - feedback)` and the CHASM's `0.7` therefore triples whatever enters it.
+- **[AUDIO] Atrium Ambient Event Palette:** The sector rolled `'leaves'` at 65% and a doubled `'hoot'` at 35% — rustling undergrowth and a two-note owl call, which is a field at night and not a shopping centre. Replaced with `'page'` at 45% (a PA announcement crackle carrying from somewhere across the concourse) and a `'shuffle'` gait at 55%, running 3–5 steps at roughly 0.5s cadence before stopping mid-crossing. Event spacing widened from 5–15s to 8–24s. Distances now start at `484.0` rather than the `36.0` every other sector uses: `Foley` attenuates by `1 - sqrt(distSq) / 40` and culls past `1600`, so the new band lands 22–33 units out — audible, unplaceable, and never close enough to sound like it is happening to you. The `'leaves'` and `'hoot'` voices remain defined in `Foley.js` for future use.
+- **[AUDIO] Atrium Acoustics Retuned:** Noise bed raised from `0.09` to `0.13` so a concourse this size has audible moving air even when nothing else is happening. `delay` cut from `0.55` to `0.24` and `feedback` raised from `0.45` to `0.58` — the original pair was authored while only the drone fed the send, where a long delay merely smears a drone and the spacing is inaudible; once footsteps reach it the repeats become discrete events and `0.55s` is roughly 190m of round trip, a gorge rather than a mall. Short delay with heavy feedback is the closest a single tap gets to a genuine tail. `wet: 0.20`. Note that a single delay line remains an echo and not a reverb; a `ConvolverNode` fed a procedurally generated impulse response would drop into the send slot the delay now occupies.
+- **[RENDERING] Soft Shadow Filtering:** `shadowMap.type` moved from `PCFShadowMap` to `PCFSoftShadowMap`. Both variants take nine taps; the soft one weights them by fractional position within the texel rather than snapping to texel centres, so the additional cost is arithmetic rather than bandwidth. Worth recording for future tuning: the PCF kernel is measured in texels rather than world units, which means shadow softness is *inversely* coupled to shadow map resolution — the spot resolution increase below is what made the remaining edges read harder, and the correct next dial if they are still too crisp is down to 1024, not up.
+- **[LIGHTING] Spot Shadow Map Resolution Raised to 2048:** `LumenGrid` sized point and spot shadows identically at 512, which prices two very different things the same way. A `PointLightShadow` is a cube — six faces, each covering a clean 90° and none of them distorted. A `SpotLightShadow` is a single 2D map whose camera fov is `2 * light.angle`, so the atrium's vending fixtures, running near the 90° half-angle cap, produce a shadow camera at roughly 167° fov; `tan(83.7°)` is about 9, meaning the frustum spans ±9 units per unit of depth and texel density collapses toward the cone edge. At 512 that quantised into visible combing across every shelf surface. Spots now take 2048 (unchanged at 512 under `shadowQuality: 'low'`, which `LumenGrid` now receives as a constructor argument); points stay at 512, since raising a cube costs six times as much to fix a problem those fixtures never had.
+- **[RENDERING] Tone Mapping Exposure Ownership Split:** `toneMappingExposure` is now a derived value with exactly one writer (`Environment.updateLights`), and the player's preference lives in a new `RenderEngine.baseExposure`. The gamma slider, `SaveManager` and the constructor all write the preference; the live value is recomputed from it and the current pupil state every frame. Without the split, each write clobbers the other and whichever ran last in a given frame wins.
+
+### Fixed
+- **[WORLD] Atrium Vending Panel Silently Discarded by the Instancer:** The machine body was both parented into `chunkGroup` *and* passed to `addGeometry`, which stages it for `_compileInstances`. That pass batches by geometry+material signature and, on the `InstancedMesh` path, writes only the parent's matrix — child meshes are not carried. A single machine in a chunk fell through to the single-mesh branch and kept its glowing panel; two or more shared a signature, instancing fired, and the panel vanished. The bug scaled with density, so the atrium went darkest precisely where it had the most machines. The body is now parented directly with its collider inserted into the spatial grid by hand, and carries its own `castShadow`/`receiveShadow` flags that `_compileInstances` would otherwise have set.
+- **[AUDIO] Muzak Beat Backlog on Sector Re-Entry:** `_muzakNextBeat` counts in `AudioContext` time and keeps advancing while the player is in a sector with no muzak. Re-entering after a few minutes away found the cursor far in the past and scheduled every missed beat at a timestamp that had already gone — WebAudio fires those immediately, so the entire backlog arrived at once. Latent until now because `ANNEX` was the only sector that could arm the scheduler; adding a second made crossing between them routine. The cursor now re-anchors to the present whenever it falls behind.
+- **[UI] Saved Gamma Preference Overwritten on Load:** `SaveManager` restored the saved gamma directly into `renderer.toneMappingExposure`, which under the ownership split above is recomputed every frame — the restored value would have survived exactly one tick. Now writes `baseExposure`. Caught while auditing writers for the pupil adaptation work; would have presented as a save/load bug rather than a lighting one.
+
+## [v0.6.1] - 2026-07-31
+
+_The Maintenance & Aesthetics Update_
+
+### Added
+- **[UI/UX] Initialization Indicator:** Added a pulsing `INITIALIZING SIMULATION...` text overlay to the initial black boot screen. Since procedural texture generation can take several seconds on integrated GPUs, this provides explicit feedback that the engine is actively working rather than hanging on a frozen screen.
+- **[WORLD] Procedural Pegboard Textures:** Added a generated pegboard material for the workbench areas in the Server/Maintenance sectors. Implemented purely procedurally via canvas in `ProceduralTextureFactory.js`, drawing a light brown MDF base dotted with a precise grid of perfectly spaced 1/4" dark holes.
+
+### Changed
+- **[WORLD/RENDERING] Annex Sector Wall Z-Fighting (Pinwheel Tiling):** Solved severe Z-fighting on the padded walls in the Annex sector. Walls were previously authored to be slightly longer than their grid cell (`env.cellSize + 0.27`) to avoid gaps at the corners, which caused their front faces to overlap and Z-fight with adjacent door stubs. Switched the generation logic to a mathematical **pinwheel tiling pattern**: walls are now exactly `env.cellSize` (4.0 units) long, but shifted by half their thickness (0.125 units) clockwise. This forces the North/South and East/West walls to abut each other perfectly around the corners, filling outer gaps without ever sharing the same depth coordinates.
+- **[LIGHTING] Emissive Overhead Pipes:** Overhead pipes and structural pieces using `rustMat` were glowing uniformly in pitch darkness. The material was authored with a slight `emissive` value (`0x111111`), causing them to glow from the inside out independently of scene lights. Stripped the emissive property so pipes correctly respect environment lighting and fade completely into the shadows.
+
+### Fixed
+- **[UI] Menu Button Double-Click Bug:** The control panel menu required clicking the toggle button twice to open on the game's first boot. The toggle logic only checked if an *inline* style had hidden the panel, which evaluated to an empty string on first load since it was hidden via an external CSS class. Updated the button to check the actual `window.getComputedStyle` visibility state so it opens instantly on the first click.
+
+## [v0.6.0] - 2026-07-29
+
+_The Gamma & Stadium Lights Update_
+
+### Added
+- **[FX] Impound Stadium Light Volumetric Beams:** Added a visible cone of light through the yard's fog for each stadium mast, using the same trick `ChasmSector`'s lighthouse beam already relies on: a hollow, barely-opaque additive cone (`env._impoundBeamMat`) standing in for volumetric scattering rather than any real light-shaft rendering. Unlike the lighthouse, which re-aims its sweeping beam every frame, the mast's aim is fixed, so it's oriented once via `lookAt` at build time instead of every frame. Iterated down twice after review: opacity from an initial 0.05 to 0.012 and the cone's far-end radius from 6.0 to 4.5 units, since the first pass — compounded by the clustering bug below and the hollow double-sided geometry getting crossed twice per beam by the camera (near wall and far wall both count) — rendered as a solid opaque wedge rather than a haze.
+
+### Changed
+- **[LIGHTING] Impound Stadium Lights Widened & Brightened:** At the old default cone (`spotAngle` left unset, falling back to `LumenGrid`'s generic `Math.PI / 8`) and `baseIntensity: 5.5`, the masts read narrower and dimmer than the player's own flashlight. `spotAngle` now set explicitly to `Math.PI / 4` (double the default, and wider than the flashlight's `Math.PI / 7`) with a `0.6` `spotPenumbra` for a soft floodlight edge instead of a tight spotlit circle, and `baseIntensity` raised to `8.0` — accounting for `LumenGrid`'s `0.35` non-shadow-slot intensity scalar, that nets roughly 2.8 effective versus the flashlight's peak of 2.2, where the old value only ever cleared about 1.9.
+
+### Fixed
+- **[RENDERING] Post-Processing Pipeline Never Applied Color-Space Encoding:** Two related bugs surfaced from the same report. First, `RenderEngine.js`'s `renderer.outputColorSpace = THREE.SRGBColorSpace` was a straight no-op on this build (three.js r128 predates both; the property doesn't exist on the renderer and the enum doesn't exist on `THREE`), silently assigning `undefined` onto a property the renderer never reads. Feature-detected instead — falls back to r128's `outputEncoding`/`sRGBEncoding` when `outputColorSpace` isn't present on the renderer, mirroring the same capability-check pattern already used for `compileAsync`. Second, and the actual reason nothing visibly changed after that fix: the main scene renders into an offscreen `WebGLRenderTarget` whose `texture.encoding` is correctly left `Linear` (an intermediate buffer should stay linear), but the only draw call that ever targets the screen is `postMaterial` — a hand-written `ShaderMaterial` for the CRT/somatic distortion pass — and three.js only auto-appends the sRGB encode (`#include <encodings_fragment>`) to shaders it generates for built-in materials, never to a raw `ShaderMaterial`'s own GLSL. The game had never applied a real gamma curve to anything displayed, ever; the "Gamma" slider (actually wired to `toneMappingExposure`, default 1.2) was the only thing standing in for it, which is why cranking it made shadows/midtones look better but blew out anything already bright (vent grilles, door highlights) — a flat exposure multiplier can't reproduce an actual sRGB curve's shape. Added a `linearToSRGB` GLSL function (matching three.js's own formula) as the final step of `postMaterial`'s fragment shader, and applied the same per-texture `colorSpace`/`encoding` feature-detection in `ProceduralTextureFactory.js`'s asset-finishing pass (`markSRGB`) for the equivalent bug on texture inputs (diffuse/emissive maps).
+- **[WORLD] Default Zone Fog Ignoring Configured Density:** `Environment._resolveActiveSector` hardcoded `let targetFog = 0.05;` as the starting value for the `NORMAL` sector case, only overwriting it by looking up a sector's config when the player stood inside one of the bounded macro zones (`IMPOUND`, `BOARDROOM`, etc.) — `NORMAL` isn't one of those, it's the fallback for everywhere else, so `SECTORS.NORMAL.fog` was never actually read while in the default zone regardless of what it was set to. Changed to `this._sectorFog("NORMAL")`, so setting `NORMAL.fog` to `0` in `Sectors.js` now actually produces zero fog there. Note the fog slider is a multiplier on a sector's authored density, not an additive override, so it still has no effect in a zone authored at exactly zero.
+- **[LIGHTING] Impound Stadium Lights Not Illuminating Anything:** `LumenGrid.update` hardcoded every non-shadow-casting light's falloff `distance` purely by pool-slot category, ignoring the `distance: 35.0` the masts explicitly authored — since they're `noShadow: true`, they always land in a category that got force-set to `10.0` instead. The mast sits 7.5 units up and aims 10 units out, so the straight-line distance to the ground it's meant to light is roughly 12.5 — past that 10-unit cutoff, so nothing in the cone ever received any light regardless of angle or intensity. `light.distance` now respects a fixture's own `distance` field when set, falling back to the pool-slot category default otherwise. A second, related instance of the same bug (`activeRadius`, which gates how far the *camera* can be from a fixture before its pooled light fades to nothing — a different distance than the light's own throw range) was found immediately after and fixed the same way, since the mast's lit target sits almost exactly at the edge of the old hardcoded radius.
+- **[LIGHTING] Impound Stadium Light Panels Looking Unlit:** `LumenGrid`'s steady-state branch hardcoded a fixture's own glow (`material.emissiveIntensity`) to a flat `0.4` regardless of how bright its actual light source was — fine while every non-lighthouse fixture threw roughly the same amount of light, but once the masts were bumped to a much brighter `baseIntensity` (see Changed, above), their panel prop stayed exactly as dim as an ordinary ceiling light while throwing a much stronger beam, reading as an unlit bulb next to its own light. Added a per-fixture `emissiveIntensity` override (falls back to the old flat `0.4` for every fixture that doesn't set one); the masts now use `2.5`.
+- **[RENDERING] Impound Stadium Light Panels Invisible Through Fog:** The mast panel's material was subject to scene fog like any ordinary surface, so at range it blended into the haze instead of reading as a distinct point of light — fog realistically scatters *reflected* light, not light coming directly from an emitter toward the camera, which is why a real light stays visible through mist while the matte surface around it disappears. Set `fog: false` on the panel material so it now holds full brightness regardless of distance.
+- **[LIGHTING] Impound Stadium Lights Clustering:** The mast placement roll (`random() > 0.88`, ~12% per eligible open-floor cell) had no spacing check at all, so nothing stopped several adjacent cells — only 4 units apart — from all succeeding and piling multiple masts on top of each other. Tagged mast fixtures with `isImpoundMast: true` and rejected any new placement candidate within 32 units of an existing one, checked directly against `env.fixtureData` — that array is already pruned the moment its owning chunk unloads, so it doubles as a self-cleaning registry with no new bookkeeping required.
+- **[FX] Backup Daemon Cable Trap — Excessive Camera Roll:** `_zapPlayer`'s disorientation effect added a flat 0.25-0.5 radian (~14-29 degree) kick straight to `camera.rotation.z` on every zap. `PlayerController`'s per-frame roll damping does pull this back toward level on its own, but combined with the position teleport and the `somatic-breaker` flinch firing in the same instant, a kick that large read as being thrown into a spin rather than a jolt. Reduced to 0.05-0.12 radians.
+
+## [v0.5.15] - 2026-07-29
+
+_The Live Wire & Serpent Update_
+
+### Added
+- **[ENTITIES] The Backup Daemon (Server Hazard):** A brand-new hazard exclusive to the SERVER sector, replacing no prior entity — Server previously ran on the generic Anomaly fallback. Rides the ceiling's hanging cables like a live circuit: it tracks the player's actual frame-to-frame heading (not just their current position), projects a point 9 units ahead along that heading, and steers toward it at speed 7.5 so it reads as cutting the player off rather than trailing behind. Continuously lights up to two nearby un-lit hanging cables (`MAX_LIT`) within range of its current position, swapping each to a bright energized material; touching a lit cable (a small contact radius plus 1.6 units of vertical tolerance, so it doesn't require a pixel-perfect hit) zaps the player to a safe random coordinate — up to 24 candidate spots at growing radii, each checked against loaded chunks and real collision geometry via the spatial grid, so it can never strand the player mid-air, inside a wall, or in an unloaded chunk — and reuses the existing `'breaker'` Foley voice for the shock.
+- **[FX] Backup Daemon Cable Sparks:** Iterated three times against direct feedback. First pass added a genuine spark/glow effect in place of a flat white material swap on contact. Second pass recolored the sparks yellow and replaced their orbit-forever behavior with real gravity — they fall and land on the floor beneath wherever the lit cable is. Final pass reorganized independent per-shard respawning into synchronized bursts: a pooled slot per lit cable launches all of its shards together in one shared random direction each cycle, waits out a random 0.6-1.8 second interval once every shard has landed, then launches again in a fresh random direction — reads as a cable spitting a distinct burst of sparks rather than a continuous shower.
+- **[WORLD] Server Sector Hanging Cable System:** Added scattered ceiling cables across the Server sector using three drop styles — straight drops, loosely sagging drops (`CatmullRomCurve3` + `TubeGeometry` for genuine slack instead of a rigid angled cylinder), and shallow catenary "swags" between two points — pulled from an eight-color material palette so a chunk's cables don't all repeat the same look. Each cable registers into a per-chunk `env.hangingCables` registry (position, mesh, material, chunk hash) that the Backup Daemon above reads from directly, and is pruned automatically on chunk unload the same way the rest of the per-chunk registries are.
+- **[WORLD] Server Sector Perimeter Dressing:** Server's perimeter walls previously fell back to plain wallpaper on every non-doorway cell. Added workbenches and filing cabinets as dedicated wall dressing instead, classified against the same doorway/shoulder/corner logic `buildPerimeter` already uses so they only ever place against genuinely plain wall cells.
+
+### Changed
+- **[GEOMETRY] Server Cable Spools & A/V Carts Enlarged:** Both props read as built for Hobbits at their original scale. Cable spool cap/core radii and A/V cart shelf/leg/CRT dimensions all scaled up to a size that reads as real industrial equipment.
+- **[AESTHETICS] Server Light Fixture — Borrowed From Checkpoint:** Server's flat panel light replaced with Checkpoint's cage-tube fixture (wire guard, end brackets, cross bars), recolored red (`0xff3333`/`0xff0000`) to match the sector's existing red light scheme. `_buildCheckpointCageLight`'s signature grew three optional trailing parameters (color, emissive, intensity, all defaulting to Checkpoint's original values) so the one fixture builder now serves both sectors without duplicating geometry.
+- **[RENDERING] Server Racks & Ceiling — Reflective Glare Removed:** The point lights reflecting off Server's racks and ceiling didn't correspond to any actual physical light structure, reading as a glare with nothing visibly causing it. Rather than mutating `env.serverFloorMat` directly (it's shared with Maintenance's own floor), cloned it into a new `env.serverCeilingMat` with `metalness` zeroed and `roughness` raised to 0.95, and applied the same tuning to the rack material — killing the specular hotspot outright instead of just dimming it.
+- **[ENTITIES] Anomaly Suppressed Inside Sectors:** The Anomaly's proximity-based visual-distortion pressure was a pure Euclidean distance check with no concept of walls, so it could sit in the connecting hallway on the other side of a sector's perimeter and still visually read as stalking through it. `Anomaly.update()` now takes the player's active sector and short-circuits (still animates in place, just senses, chases, and pushes zero pressure) whenever that sector isn't `'NORMAL'`, picking back up the instant the player steps back out into the plain maze.
+- **[ENTITIES] Incinerator "Ember" — Full Body Redesign:** The Ember's icosahedron core plus twelve orbiting box "slag chunks" was, once compared side by side, nearly an exact recolor of the Anomaly's own icosahedron-core-plus-orbiting-tetrahedra body — the two entities read as reskins of each other. Replaced with a genuine flame body: a chain of nine tapered cone "licks" in three heat-tiered materials (dark red base, orange mid, hot yellow tip), individually flickering and swaying rather than orbiting. Iterated further per feedback into its current form: the chain now lays along the ground and slithers using an actual traveling sine wave (each segment repeats the wave the one ahead of it made, delayed by a phase offset proportional to its distance from the head, with lateral amplitude widening toward the tail so it lashes wider than the head does) driven by the entity's real frame-to-frame movement heading rather than a fixed orientation; gained an anglerfish-style lure (a stalk arching off the head with a glowing bulb that burns brighter the longer the player has been staring) and a face (two pulsing white-hot eyes and seven staggered dark fangs, both tracked independently of the head cone's own flicker so they don't warp with it); and was resized twice more (halved, then walked back up twice) to its current 0.5 scale factor on a dedicated `bodyGroup` wrapper that scales the whole visual — flame, lights, embers, face, lure — without touching the unscaled locomotion/collision math underneath it.
+- **[FX] Incinerator Ember Embers:** Reused the Backup Daemon's synchronized burst-cycle spark mechanic (see above) for the Ember's own ambient ember spit, recolored to a warm amber and tied to a single always-on emission point at the flame's core rather than the Daemon's per-cable pool; burst frequency scales up with `heatLevel`, so it sparks more violently the longer it's been stared at.
+- **[ENTITIES] Incinerator Ember Speed Rework:** Base pursuit speed dropped from a flat 7.0 to 1.4 — a slow, patient prowl rather than full-tilt pursuit at all times. Its actual speed potential now comes almost entirely from `heatLevel` (multiplier raised from ×1 to ×1.4), which only accumulates while the player is directly staring at it, so a long stare banks a genuinely fast strike instead of a flat pursuit speed that was always the same regardless of player behavior.
+
+### Fixed
+- **[LIGHTING] Cross-Sector Light Bleed Through Perimeter Walls:** `LumenGrid`'s fixed light pool selected fixtures by pure distance with no wall or sector awareness, so a fixture from a neighboring sector could light the floor visibly through a perimeter wall. Added a chunk-hash equality gate — non-lighthouse fixtures outside the player's current chunk are skipped entirely — so a sector's lighting can no longer bleed through its own walls.
+- **[WORLD] Server Perimeter Showing Yellow Wallpaper:** Two rounds of the same underlying bug. First, `ServerSector.js` was passing `env.sharedWallMat` (the yellow wallpaper reserved for outside the sectors) as `buildPerimeter`'s inward-facing wall material; corrected to `env.structMat`. Second, once workbenches/filing cabinets were added as dressing, they were spawning at an inset (1.5 units) that landed them on the outer, undressed ring rather than against the sector's own interior wall face — `pushWallSegment` builds full cell-width solid wall blocks, not thin planes, so the inset needed to clear the wall's own footprint entirely; raised to `(cellSize / 2) + 0.45`.
+- **[WORLD] Checkpoint Hazmat Suits Floating/Misoriented:** Suit legs sat with an 0.08-unit gap below the torso (fixed leg Y position); some suits faced the wall instead of out, from an inverted `faceYaw` ternary for non-`alongZ` rack orientations (branches swapped); and suits had no visible connection to their rack, appearing to float — added a hook mesh bridging the suit's hood to the rail above it.
+- **[WORLD] Incinerator Overhead Vents Read as Plain Columns, Z-Fought With Fixtures:** The ceiling duct "risers" were flat textured boxes with no actual vent geometry, reading as bare metal columns rather than vents. Rebuilt as a proper vent assembly (shaft, a distinct flanged collar at the joint, and a wide ember-lit grille cap at the bottom) with every joint given 0.07-0.22 units of real overlap instead of the old 0.02-0.025 unit hairline gaps that were causing the z-fighting against the ember-grille "light fixture" panels sitting almost exactly coplanar with the duct spine above them.
+- **[WORLD] Incinerator Vent Risers Clipping Through Walls:** Each riser hangs 1.65 units off-center with a 0.43-unit collar half-width, reaching 2.08 units — past the 2.0-unit cell boundary — regardless of whether the neighboring cell was open corridor or a solid maze wall block. Now checks the actual wall booleans for that cell and skips whichever side faces a wall; the sector's own connectivity logic guarantees at least one side stays open, so this never drops both risers.
+- **[ENTITIES] Incinerator Ember Freezing From Peripheral Vision:** The "weeping angel" freeze triggered off a 60-degree FOV cone (`dot > 0.5`), so the Ember froze as long as it was anywhere in view, not just when actually being looked at. Tightened to a ~28-degree cone (`dot > 0.97`) — it now has to be looked at directly.
+- **[ENTITIES] Incinerator Ember Heat-Driven Animation Jitter:** The `agitation` multiplier (shared by the slither wave speed, per-lick flicker frequency, and rotation speed) scaled up to 16x at maximum heat, pushing the flicker into a roughly 16Hz strobe and spinning the head nearly a full rotation per frame — reported as looking like it had "had a million mg of caffeine." Capped to a maximum of 3.5x; full heat now reads as rising urgency instead of visual noise. Flame material emissive intensities and the Ember's point light were also turned down across the board (light's base intensity from 2.0 to 1.1, its heat-driven ceiling from 22 to ~8.1) so the newly-added face reads clearly against the body instead of being washed out by it.
+
+## [v0.5.14] - 2026-07-29
+
+_The Gondola & Reveal Update_
+
+### Changed
+- **[WORLD] Atrium Ground-Floor Storefront Removed:** Removed `buildStorefront` (a recessed glass window in a dark frame with a lit sign band, tiled once per non-doorway perimeter cell at ground level). The ground floor now falls back to the same bare, glossy marble wallpaper the rest of the wall ring already uses above it, rather than a retail-signage dressing. The balcony tiers above (`buildBalconyTier`) are untouched. Also removed the now-dead `isPlainWall`/`isCorner` bookkeeping in `AtriumSector.js` that existed solely to feed the removed call.
+- **[AESTHETICS] Atrium Shelving Retextured to Corporate Beige:** The aisle shelving's frame material was borrowing `env.hazardMat`/`env.metalMat` from elsewhere in the game — hazard-yellow and gunmetal, an industrial look at odds with "impossibly tall grocery aisles." Added a dedicated `env.shelfMat` (`ProceduralTextureFactory._buildAtriumAssets`, color `#c9bd9e`) — a flat, inoffensive powder-coat beige matching real store gondola shelving (Lozier-style) — and swapped every aisle surface (uprights, spines, boards, caps, filler bands) over to it.
+- **[AESTHETICS] Checkpoint Floor and Ceiling — Old Government Building Polish:** Checkpoint's floor and ceiling were borrowing generic surfaces that didn't belong to the sector specifically — a flat gray noise-speckle "concrete" floor and `env.structMat` (the same wall material used everywhere) for the ceiling — flat next to the sector's own hazmat-and-forms dressing. Added a dedicated `_buildCheckpointAssets` asset group (`ProceduralTextureFactory.js`): an aged basket-weave hardwood parquet floor (alternating-grain plank blocks, grime overlay, worn/scuffed patches) and a Victorian-style pressed tin ceiling (embossed square panels with a beveled border and a rosette medallion each, driven by a dedicated bump-map canvas so the "pressed" relief holds up under lighting regardless of the color map's own patina noise). `env.checkpointCeilingMat` falls back to `env.structMat` if unset, matching the fallback convention already used for Boardroom's own wall/floor overrides.
+- **[AESTHETICS] Checkpoint Ceiling Tile Scale:** The pressed-tin ceiling's repeat count (8x8) read as oversized and stretched at actual ceiling scale. Raised to 32x32 -- 4x as many tiles packed into the same span, so each individual panel is about a quarter its previous linear size.
+- **[WORLD] Checkpoint Queue-Line Floor Decals Removed:** The red/yellow/blue tape-line floor decals marking Checkpoint's queue path (`CheckpointSector.js`'s interior path cells, plus the matching strip `SetPieces.js buildEntranceHallways` laid down through the entrance hallway leading up to it) clashed against the new hardwood parquet floor. Removed both call sites along with the now-fully-unused `checkpointLineMat`/`checkpointLineCrossMat` textures (`ProceduralTextureFactory.js`); the underlying `isPath` lane-clearing logic in `CheckpointSector.js` is untouched; it still keeps the queue lane free of rooms and walls, it's just no longer painted.
+- **[AESTHETICS] Checkpoint Ceiling Fixture — Caged Fluorescent Tube:** Checkpoint's ceiling lights, in both its hallway arms and its side rooms, were the exact same recessed square panel every other sector's maze corridors use — nothing about the fixture read as belonging to a security checkpoint specifically. Added `buildCheckpointCageLight` (`SetPieces.js`): a long fluorescent tube behind a wire guard cage (end brackets, cross bars, and side rails over the tube), tinted a cold security-white (`ctx.getLightMaterial(0xd8e6ff, 0xc8ddff, ...)`) distinct from the warm/neutral tone the shared panel pool uses — an institutional, "under surveillance" fixture instead of the generic maze light. Used by both `CheckpointSector.js`'s hallway placement and `buildCheckpointRoom`'s side-room placement, oriented to match each one's own long axis. Fixture parts are registered through `stagingMeshes` (unlike the old multi-material panel, which could never be instanced), so identical parts across every fixture in a chunk merge into a handful of `InstancedMesh`es rather than adding a full draw call each.
+- **[RENDERING] Checkpoint Ceiling Reading as Reflective:** Same lesson as the Boardroom ceiling fix earlier this version: `checkpointCeilingMat`'s `roughness` (0.45) was low enough to concentrate its 0.65 `metalness` into a visible specular hotspot, more noticeable now that the corridor-underlit fix above put a lot more lights under it. Raised `roughness` to 0.92 while leaving `metalness` untouched -- unlike Boardroom (where the reflectance was borrowed and unintentional), Checkpoint's is deliberate: the surface is supposed to read as tin. High roughness spreads that reflectance diffusely across an aged, oxidized surface instead of concentrating it into a hotspot, which is arguably more correct for pressed tin that's been up since the early 20th century anyway.
+- **[LIGHTING] Checkpoint Ambient Light Dropped:** `Environment.updateLights`'s per-sector ambient overrides (Impound/Chasm near-black, Archive dim, Incinerator/Maintenance moderate) never included CHECKPOINT, so it defaulted to the same 0.80 base hemisphere ambient as an ordinary neutral-zone corridor -- bright enough that the sector's own cage lights barely read as the thing doing the lighting. Added a CHECKPOINT case (0.15, matching Incinerator) so its now-denser hallway fixtures carry the actual illumination instead of competing with a flat ambient wash.
+- **[RENDERING] Checkpoint Cage Light Fixtures Had No Internal Glow:** The tube's material cloned `baseLightMat`/`baseBrokenLightMat` via `ctx.getLightMaterial`, which every other caller applies to a flat panel/plate -- but that material carries a `map`/`emissiveMap` baked for a flat rectangular face, and wrapped around the tube's cylindrical UVs it mostly sampled the panel texture's dark border/background instead of its lit region, leaving the fixture looking barely lit from the inside despite `emissiveIntensity` being driven correctly. Added a `plain` option to `getLightMaterial` (`StructureKit.js`) that strips both maps, giving a solid, evenly-glowing emissive surface instead -- still driven by the same per-frame flicker/blackout system as every other tracked fixture, just without a mismatched texture masking it. Checkpoint's cage light is the only current caller passing `plain: true`, but the option is general enough for any future non-flat fixture.
+- **[LIGHTING] Checkpoint Fixtures 30% Brighter:** `baseIntensity`/`targetIntensity`/`currentIntensity` raised from 0.75 to 0.975 on `buildCheckpointCageLight`'s `fixtureData` registration.
+- **[WORLD] Checkpoint Corridors Underlit:** Hallway fixture placement only fired on cells where `localX % 3 === 0 || localZ % 3 === 0` at a 50% chance — since a hallway arm only ever varies one coordinate, that's roughly a 1-in-6 chance per cell along the arm, sparse enough to leave visibly dark stretches. Raised to every 2 cells at an 85% chance. Since Checkpoint only ever generates as a cross-tee (a straight arm on each of the four sides, `isPath` in `CheckpointSector.js`, with rooms and solid filler cells handled by the separate `!isPath` branch that returns before this code ever runs), the denser spacing is still structurally guaranteed to land only in the hallway itself, never in a room or a wall.
+
+### Fixed
+- **[PERFORMANCE] Airlock Reveal Stutter:** Reported as a hard one-to-two-second lockup on pressing the airlock cycle switch. Root cause: Three.js compiles a material's shader program lazily the first time it's actually rendered, and the sector's deferred interior build (see v0.5.8's airlock-gated loading) was finishing right as the inner door opened — so the newly-visible room's first-ever render, and every shader compile it triggered, landed exactly on the reveal frame. Added a `renderer.compile(chunkGroup, camera)` call in `_buildChunkInterior` (`Environment.js`) right after the build finishes, so shader compilation happens while the player is still sealed in the airlock chamber — already a designed pause — instead of at the payoff moment. Also moved the `beginMacroChunkContent` trigger from the switch-press moment (`AWAITING_SWITCH`) to the instant the outer door starts opening (`OUTER_OPENING`, `InteractionController.js`), giving the deferred build strictly more wall-clock time before it's ever needed; `beginMacroChunkContent` is idempotent, so firing it every frame the outer door is opening is safe.
+- **[PHYSICS] Atrium Aisle Shelves — Invisible Wall a Couple Feet Out:** `buildAisleWallSegment` (`AtriumSector.js`) registered a full `cellSize` x `cellSize` invisible collision box per wall cell on top of the actual shelf geometry, which only fills a couple of thin spines a bit off-center — leaving roughly 0.8 units of visually-open space on either side of the cell that was nonetheless solid, reported as walking into invisible walls a couple feet short of the visible shelf. ArchiveSector's identical shelf-spine pattern has no such box; its spine mesh's own `isEntityBlocker` flag plus real geometry (`addGeometry` derives the collider straight from `mesh.geometry.boundingBox`) is the only collider. Removed Atrium's oversized blocker to match — the hitbox now tracks the visible shelf exactly. Verified live: zero full-cell-sized colliders remained among 194 interior blockers checked in a rebuilt chunk.
+- **[RENDERING] Atrium Shelf Bump Map Reading as Stucco:** The new shelf material's first pass used raw `masterNoise` directly as its bump map — the same shortcut `hazardMat`/`voidMat` use, fine for grungy pitted/concrete surfaces since it's sparse, hard-edged single-pixel speckle, but at shelf scale it read as coarse random pockmarking rather than a painted panel. Replaced with a proper brushed-metal bump texture (fine horizontal streak pairs, the same technique `titaniumMat`/`pittedMetalMat` already use) plus a much lower `bumpScale` (0.025 to 0.006), giving a smooth painted surface with just a whisper of grain.
+- **[RENDERING] Atrium Shelf Product Boxes Z-Fighting:** Each shelf board spawned 2-4 product boxes at fully independent random positions along its length; with a 0.34-unit box footprint (up to ~0.48 once randomly rotated to a diagonal) and only ~3.4 units of shelf to scatter them across, boxes could land close enough to intersect, flickering as their coplanar-ish faces fought for the same depth. Reworked placement to give each box its own evenly-spaced slot with a jitter capped so adjacent slots can never close to less than ~0.5 units apart — comfortably past the worst-case rotated footprint — while still reading as scattered. Verified live: zero overlaps across 2,355 product-box instances checked in a rebuilt chunk.
+- **[RENDERING] Atrium Marble Wall Two-Tone Seam:** The ground-floor wall ring (`buildPerimeter`, one mesh per cell, almost never repeating identical dimensions) stayed an untinted plain `Mesh`, while the marble bands stacked above it (`AtriumSector`'s `build()`, always identical `cellSize` boxes) repeat enough to get merged into an `InstancedMesh` by `_compileInstances` — which applies a random 0.85-1.0 per-instance color darkening to any material not already exempted for uniformity (`sharedWallMat`, `headerMat`). Since every band instance got some darkening and no ground-floor segment ever did, the wall showed a hard, consistent shade boundary exactly at the height it became instanced, visible even under boosted ambient light (ruling out a lighting artifact). Added `marbleMat` to the same tinting exemption; the wall now renders one consistent shade top to bottom.
+- **[PERFORMANCE] General Movement Stutter — Incinerator/Maintenance Light Churn:** Reported as a hard one-to-two-second lockup while walking around generally, not tied to any one sector or interaction — distinct from (and outliving) the v0.5.11 CHASM lighthouse fix and v0.5.12 Impound shadow-slot fix, which addressed the same underlying mechanism (a real `THREE.PointLight` entering/leaving the scene graph with its chunk forces Three.js to recompile shader programs across every standard-lit material in the scene, since compiled programs are keyed partly off the current active light count) in those two sectors specifically. Two more instances of the identical pattern had never been converted: `IncineratorSector`'s doorway lamp and its per-wall-cell sconces (the latter up to 4 raw lights per wall cell, the single largest offender found) both instantiated a real `PointLight` in addition to their `fixtureData` registration, and `MaintenanceSector`'s vent fan carried its own small always-on `PointLight` with no `fixtureData` registration at all. All three now rely solely on `fixtureData` + `LumenGrid`'s fixed 32-light pool, matching the pattern already established for Chasm's lighthouse, Archive, and Maintenance's own tow beacon; the vent fan's light was dropped outright rather than pooled, since its 1.5-unit reach was cosmetic set-dressing that LumenGrid's fixed 10/20-unit pool reaches would have visibly overblown.
+- **[RENDERING] Boardroom Ceiling Reading as Reflective:** `BoardroomSector`'s overhead ceiling plane borrowed `env.clinicMat` wholesale (map, bump map, and its 0.15 `metalness`) rather than defining its own material. That metalness is accurate on Clinic's own walls and ceiling, where it's meant to pick up that sector's own fixtures overhead, but reused on Boardroom's ceiling it produced a specular sheen unrelated to Boardroom's actual light placement — a reflection that didn't correspond to anything really overhead. Added a dedicated `env.boardCeilingMat` (`MaterialLibrary.js`) — a clone of `clinicMat` with `metalness` zeroed, texture and bump map otherwise untouched — and pointed `BoardroomSector`'s `ceilingMat` at it instead, following the same `env.boardWallMat || env.sharedWallMat` fallback convention already used for the sector's walls. `ClinicSector` and the Atrium/Annex/Impound ceiling fallbacks that also reference `clinicMat` are unaffected, since the original material is cloned rather than mutated in place.
+- **[RENDERING] Boardroom Ceiling Still Glaring After Metalness Fix:** The metalness-zeroing fix above wasn't sufficient on its own -- `MeshStandardMaterial` gives every dielectric surface a baseline ~4% specular reflectance regardless of `metalness`, and `clinicMat`'s `roughness` (0.4, tuned for Clinic's own glossier tile look) was low enough for that reflectance to still concentrate into a visible specular hotspot under nearby fixture lights. `env.boardCeilingMat.roughness` raised to 0.95 (from the inherited 0.4), which is what actually removes a visible highlight rather than just detinting it.
+- **[LIGHTING] Hallway Lights Popping In Like a Motion Sensor:** `LumenGrid`'s fixed light pool fades a fixture out smoothly as the player moves away from it (`fadeEnvelope`, based on distance to the pool slot's activation radius), but had no equivalent fade-*in* tied to when a fixture first came into existence. A chunk's fixtures are created synchronously the moment that chunk finishes building, and a chunk can easily finish loading with one of its hallway lights already just a few units past a doorway that just entered render distance -- meaning `fadeEnvelope` was already near 1.0 the very first frame that fixture ever existed, so the light jumped straight to full brightness in a single frame instead of easing in, reading as a light switching on because the player walked past a sensor. Added `spawnFadeInDuration` (0.6s): each fixture stamps `_activatedAt` the first time it ever wins an active pool slot, and `fadeEnvelope` is now multiplied by a 0-to-1 ramp over that duration. Since fixture objects are destroyed and recreated with chunk unload/reload, a genuinely new appearance always ramps from scratch; briefly losing and re-winning a pool slot within the same chunk's lifetime (ordinary pool competition, not a new light) does not re-trigger it.
+- **[PERFORMANCE] Impound Entry/Exit Stutter — Warden Spotlight Churn:** A second, rarer flavor of the same light-count-churn mechanism as the fix directly above, this time on entity switching rather than chunk streaming: `EntityManager` handles sector-linked entities (Anomaly, Archivist, Warden, Ember) by toggling the outgoing and incoming entity's entire `group.visible`, and `WardenEntity`'s real `SpotLight` (with `castShadow: true`, making it doubly expensive — Three.js's program cache key also tracks active shadow-casting-light counts) lived inside that group. Every Impound entry or exit flipped the scene's active light and shadow-light counts at once, forcing a recompile across every standard-lit material. `WardenEntity` (and, for consistency and because it turned out to have the identical bug firing far more often — every hide/flee cycle during ordinary ARCHIVE play, not just on sector transition — `ArchivistEntity` and `IncineratorEntity` too) now expose a `deactivate()` method that hides body meshes and zeroes light intensity directly, leaving `group` (and the light that lives inside it) permanently in the scene graph; `EntityManager` calls `deactivate()` in place of the old blanket `group.visible = false`. The Warden's spotlight additionally keeps `castShadow` constant forever (never toggled) and switches its shadow map to manual updates (`shadow.autoUpdate`) while inactive, so the shadow-light count never changes either and no GPU time is wasted rendering a shadow map for a light nobody can see. `Anomaly` has no light of its own, so it keeps the simpler `group.visible` toggle — there's no recompile cost to eliminate there.
+
+## [v0.5.13] - 2026-07-28
+
+_The Atrium Renovation Update_
+
+### Added
+- **[WORLD] Atrium Retail Shelving:** The Atrium's `build()` accepted but silently discarded the `maze` array passed to every eligible sector — the interior was structurally open but visually empty. Wired the parameter back in: every interior cell the generated maze marks as a "wall" now gets a steel shelving unit (four shelf boards, corner posts, and a scatter of flat-colored product boxes across three tiers) instead of standing empty. Orientation isn't independent per cell — each unit checks whether its wall-neighbors run along X or Z and matches that axis, so a chain of adjacent maze-wall cells reads as one continuous aisle rather than a pile of randomly-rotated islands. Collision reuses the same one-invisible-blocker-per-cell approach the sector's old cornfield stalks used, keeping a maze that can place several dozen shelving units per chunk cheap to register.
+- **[WORLD] Airlock Fluorescent Light Bar:** Every airlock door (`SetPieces.js buildDoor`) now carries a dedicated fluorescent light bar mounted under its header, registered as a real `LumenGrid` fixture aimed straight down at the door face — distinct from the small red/green cycle-status lamp already there, which signals state rather than illuminating anything. Deterministic (no `Math.random()`), matching the rest of the file's seed-independent airlock geometry.
+- **[AESTHETICS] Atrium Marble Wall Material:** Added a new procedural texture generator (`ProceduralTextureFactory._buildAtriumAssets`) for a glossy, veined "food court marble" laminate — cream base, procedural noise grain, grey veins plus a few thin gold accent veins drawn as jagged strokes, and a soft diagonal gloss band standing in for an uneven buff job. Deliberately tacky rather than tasteful.
+
+### Changed
+- **[GEOMETRY] Four-Legged Tables:** Replaced the standard table prop's single central pedestal column with four wooden legs matching the tabletop material, and raised the overall height by roughly 3 inches. Applied identically to the Boardroom's two-pedestal conference tables for consistency.
+- **[WORLD] Boardroom Interior Wall Commitment:** The wall segment between two adjacent Boardroom cells rolled three outcomes — solid wall, glass pane, or, 35% of the time and independent of the sector's own connectivity/egress logic, nothing at all: a silent full-width gap with no wall, glass, or door. Removed the unconditional gap; only the egress graph's intentional connectivity openings (`forcedOpen`) stay open now, and they're full-width by design rather than by accident. Every other interior partition commits to glass or a sealed wall.
+- **[WORLD] Atrium: Cornfield to Mall Interior:** The Atrium sector was rebuilt from the ground up in stages over the course of this work:
+  - Stripped the original corn-maze theme (stalks, scarecrows, wheelbarrows, scythes, a night-sky skylight) entirely, leaving the interior maze array unused so the floor read as one open plaza.
+  - Replaced the dirt floor, cornfield-horizon backdrop, and night-sky ceiling with a single unlit white material (`env.matrixVoidMat`) for floor, walls, and overhead plane, evoking a blank loading-construct void.
+  - Reframed that same white-void groundwork as the interior of a shopping mall: a repeating glass storefront module on every non-doorway boundary cell, fourteen cantilevered balcony tiers (2.8-unit floor-to-floor spacing) wrapping the room above head height, and a central fountain ring with a light column rising through the balcony stack — so the building reads as climbing forever instead of hitting a visible roof.
+  - Re-textured the wall ring in glossy marble (see Added, above) instead of flat white, extended in discrete bands up to the top of the balcony stack rather than one continuously-stretched surface, so the texture climbs with the building instead of handing off to a flat surface partway up.
+  - Reintroduced the `maze` array as retail shelving (see Added, above), giving the plaza actual navigable aisles instead of standing empty.
+- **[AESTHETICS] Atrium Atmosphere — Bright Void to Dark Ambiance:** Retuned the Atrium's fog from a dense, near-black cornfield-night config (a leftover from the original theme, and the actual cause of an early "lights that don't light anything" report once the sector was rebuilt) to a light near-white fog for the white-void phase, then to a dark, moody fog (`fog: 0.08, fogColor: 0x000000`) once the mall reframe called for real ambiance instead of an overexposed void — letting the shelving, storefront signs, and the airlock's new light bar act as the actual visible light sources against a room that otherwise recedes into dark at range.
+
+### Fixed
+- **[WORLD] Atrium Airlock Entrance Ceiling:** Same bug as v0.5.12's Impound fix, just not yet extended to Atrium: the standard ~3-unit hallway entrance ceiling cap was pinning a low ceiling patch directly in front of the airlock doors, even after the Atrium's own ceiling became a much taller open structure. Added `ATRIUM` to the `hallwayNeedsCeiling` exclusion alongside `IMPOUND` and `ARCHIVE`.
+- **[RENDERING] Extended-Height Wall Voids Rendering Black:** `buildPerimeter`'s doorway jamb/header and every plain wall segment's outward-facing side hardcode a lit PBR material (`env.metalMat`/`env.structMat`/`env.sharedWallMat`) regardless of what the sector passes in as its wall material — fine everywhere else, but the Atrium's redesigned interior has no ambient fixtures out there to light a PBR surface, so those faces rendered flat black. Routed both to the sector's own unlit void/marble material specifically when `sectorId === "ATRIUM"`; every other sector's airlocks and walls are unaffected. The shared void-ceiling canopy/skirt geometry (`Environment.js`, also used by Chasm and Archive) had the identical problem and got the same per-sector-material treatment, plus a matching height increase once the Atrium's balcony stack grew tall enough to otherwise poke through a canopy still positioned for a normal room.
+- **[RENDERING] Fog-Immune Void Surfaces:** `env.matrixVoidMat` and the shared `voidShroudWhiteMat` had `fog: false` set from an earlier pass, intended to stop a gradient artifact against a near-white fog. Once the Atrium's fog was retuned dark for ambiance, that same flag meant the cap plane and upper structure had no way to hear about it and kept rendering full-brightness white regardless of distance — the ceiling stayed visible through fog that was supposed to hide it. Removed `fog: false` from both now that a dark fog is the intended target for those surfaces to fade toward.
+- **[RENDERING] Marble Texture Mip-Blurring on Tall Walls:** An initial attempt to extend the Atrium's marble texture up the full height of the wall stretched `buildPerimeter`'s own wall geometry's UV coordinates roughly 19x in one continuous box. The math was correct, but a texture full of thin, low-opacity veins repeated at that density gets mip-blurred into a flat average color at real viewing distance — the wall read as marble at the base and flat white a couple of tiers up. Reverted the base wall to its normal, already-correct height, and stacked additional marble bands above it in modest increments instead, keeping every individual segment's texel density in the range that was already rendering correctly.
+- **[RENDERING] Void Shroud/Marble Z-Fighting:** The shared void-ceiling skirt plane (`Environment.js`) ran from just above the wall's base height all the way to its canopy for every sector using it — correct for Chasm and Archive, which have no real geometry filling that space, but wrong for the Atrium once its own marble wall and stacked bands became real geometry occupying that same range. The flat, untextured skirt and the textured marble wall sat at nearly the same position, and the flat one intermittently won the depth test, appearing as white bleeding through the marble. Atrium's skirt now starts where its own wall actually stops instead of where a generic sector's wall stops.
+
+## [v0.5.12] - 2026-07-28
+
+_The Full Sweep Update_
+
+### Added
+- **[ENTITIES] Archivist Redesign — The Fae:** ArchivistEntity's wireframe cylinder and glowing rod core ("cute but esoteric") replaced with a small warm-lit mote body, a pair of gossamer additive-blended wings, and five orbiting fairy-dust motes — a fairy/fae presence instead of pure geometry. Overall scale dropped substantially, from a 3-unit-tall rod down to roughly waist height, and movement swapped from a slow spin-and-bob to a faster, layered-sine flutter with wingbeats and yaw drift.
+- **[ENTITIES] Warden Redesign — The Sentry:** WardenEntity's flat, unlit `MeshBasicMaterial` box ("just a black monolith") replaced with a shaded `MeshStandardMaterial` figure built from planted tapered legs, a broad-shouldered tapered torso with shoulder ridges, and a head unit carrying a pair of sensor "eyes" that sit dim at rest and flare solid red the instant it spots the player — in sync with the existing beam-color change, but now visible on the body itself, not just in the beam it's carrying. A purely cosmetic torso/head swivel, timed to the same wave as the searchlight sweep, sells "the body is turning to scan" without touching the actual aim math.
+
+### Changed
+- **[ENTITIES] Archivist Temperament — Curious Instead of Anxious:** Removed the unconditional "flee if within 5 units" trigger, which fired regardless of player behavior; it now only scatters when the player is actually sprinting nearby. Its idle wander was also inverted — it used to actively retreat to 12-23 units the moment the player closed within 9, backwards from "curious" — into orbiting the player instead. Tuned twice after live testing: an initial 3-7 unit orbit re-targeted every single frame proximity held, which read as a bee tracking the player; replaced with a wider 6-13 unit ring and a 2-4.5 second retarget cooldown, so it drifts to a new perch and glides there instead of chasing a constantly-jittering point.
+- **[ENTITIES] Archivist Wing Size:** Doubled, from 0.3×0.46 to 0.6×0.92.
+
+### Fixed
+- **[TOOLS] SectorHunt Distance-Check Regression:** `processChunkQueue` decided whether to actually build a freshly queued chunk by re-deriving "the player's position" from `engine.camera.position`, instead of trusting the coordinates `updateChunks` had just computed for whatever position it was called with. The SectorHunt debug tool walks a *simulated* position while the real camera stays put, so every chunk it queued more than one step from actual spawn failed that check and was silently discarded before ever being built — the tool wasn't failing to find sectors, it was discarding nearly all of the 200 chunks it was asked to search. Fixed by having `processChunkQueue` read `this.currentChunkCoords` (set by `updateChunks` from whatever position was passed in) instead of re-deriving it; every real call site already passes `camera.position` anyway, so normal gameplay chunk streaming is unaffected.
+- **[TOOLS] SectorHunt vs. Render Loop Race:** Even after the fix above, the main render loop's own per-frame `updateChunks(camera.position)` call kept firing during a hunt and fighting the tool's simulated walk over shared state (`currentChunkCoords`, `chunkQueue`, `activeChunks`, `macroZones`) — re-centering the load window on the stationary real camera and disposing whatever chunk the hunt had just built before its own check could ever see it. Added a `sectorHuntActive` guard so the render loop skips its own `updateChunks` call for the hunt's duration. A second occurrence of the same race surfaced afterward: the guard was being released before the found chunk's interior finished building, so the render loop could still dispose that chunk mid-flight — and because `isMacroChunkContentReady()` treats "chunk no longer exists" as ready, the wait loop reported false success, and the *next* legitimate build of that same coordinate popped a different id off the shared sector-selection bag (observed live: selecting ARCHIVE, landing in CHECKPOINT). The guard now stays up through the entire find-then-teleport sequence, only releasing once the camera is actually standing in the target chunk.
+- **[SOMATICS] Coherence Recovery — The Anomaly-Pressure Cliff:** Coherence recovery required `externalPressure === 0.0 AND darkSignal <= 0.0` — an all-or-nothing gate. Once the Anomaly had ever gotten within its 15-unit pressure radius, `externalPressure` stayed nonzero for as long as it lingered anywhere in that radius (wandering, distracted, no line of sight — didn't matter), locking out recovery completely for the entire time regardless of what the player did. This is the same class of cliff the v0.5.9 darkness-drain fix eliminated on the `perceivedDarkness` axis, just left standing on the pressure axis. Replaced with a `clarity` value (`1 - pressure - darkness`) that scales recovery continuously instead of gating it outright: a distant or disengaged Anomaly still lets the player regenerate, just more slowly, and only genuine close-range pressure now outweighs it. Full-safety recovery (both signals at zero) is numerically identical to the old rate, so ordinary play is unaffected.
+- **[RENDERING] Archive Glare Triggering From Across the Room:** The pupil-strain "glare" effect used one distance falloff (`1/(1+dist*0.2)`) shared by every light fixture in the game — asymptotic, so it approaches zero but never reaches it, letting a stare at an Archive bulb from clear across the room still nudge the effect on. Archive's bulbs are also recessed at the top of an upward-domed shroud that only opens downward, and the check had no concept of that shrouding at all, only raw camera-to-fixture alignment. Fixtures flagged `isArchiveLight` now get a hard few-unit falloff cutoff instead of the shared asymptotic curve, plus a directional check — reusing the same "is the viewer inside the fixture's real visibility cone" logic already used for sweeping spotlights, aimed at a fixed straight-down cone — so the effect only triggers from roughly beneath the fixture looking up into the dome, not from sighting along the shroud at a distance.
+- **[PERFORMANCE] Impound Hard Lag Spikes — Unthrottled Warden LOS:** `WardenEntity._updateSenses` ran its occlusion raycast every single frame, unthrottled, querying the spatial grid at up to a 30-unit radius and ray-testing every `isEntityBlocker` box returned. Impound generates far more of that box type than any other sector (fence segments on nearly every perimeter cell, plus cars, machines, and tire stacks), so that query's candidate set was consistently the largest in the game, recomputed 60 times a second regardless. `Anomaly.js` had already solved this exact cost for its own LOS check by re-running it a few times a second and caching the result between checks; the Warden never got the same treatment. Brought in line with the same `_lastLOSTime` / `_lastLOSResult` throttle.
+- **[ENTITIES] Warden Searchlight Aimed at Its Own Feet:** The spotlight's sweep target only ever offset 1 unit horizontally against a light mounted 3.8 units up — roughly 15 degrees off straight down regardless of sweep phase, so it never actually read as scanning, just as pointed at the ground under itself. Widened the sweep target radius to 10 units for a genuine scanning angle across the floor.
+- **[ENTITIES] Warden Freezing on Fence Contact:** `_resolveLocomotion`'s blocked-movement handling had cases for blocked-on-X-only and blocked-on-Z-only, but no fallback at all for blocked-on-both — a case Impound's dense fencing makes common. Hitting it meant the position update was silently skipped every frame, forever: a permanent freeze with no recovery path. Added the same random-nudge escape `Anomaly.js` already uses for its equivalent case.
+- **[PERFORMANCE] Impound Hard Engine Stops While Moving — LumenGrid Shadow-Slot Churn:** `LumenGrid` maintains a fixed 8-slot pool for real-time shadow-casting lights and re-picks the 8 nearest fixtures every frame; a slot can represent either a SpotLight or a PointLight depending on which fixture currently owns it, and flipping that type changes the scene's active shadow-light-type counts, forcing a WebGL shader-program recompile. Impound's floodlight masts spawn on ~12% of interior cells (15-20 per chunk, far denser than any other sector) and are all shadow-eligible SpotLights, so running through a cluster reassigned — and flipped the type of — shadow slots faster than the existing per-frame reassignment cap (see v0.5.11) could smooth out on its own. Flagged the masts with LumenGrid's existing `noShadow` escape hatch (present in the code but previously unused anywhere), pulling them out of the shadow-slot competition entirely; they still light the yard as bright directional spots, just without casting their own dynamic shadow.
+- **[WORLD] Impound Airlock's Corrugated-Metal Awning:** `buildEntranceHallways` caps every sector's entrance approach with a flat ceiling plane at a fixed ~3-unit height, and swaps in a dedicated corrugated-metal material for Impound specifically. Harmless in a normal room, but Impound's actual ceiling sits 20 units up, so the cap hung low directly over the airlock like a literal sheet of corrugated metal acting as an awning against the rest of the yard's open height. Excluded IMPOUND from that hallway ceiling cap, the same way ARCHIVE already was for its own tall ceiling — the entrance now opens straight up into the yard instead.
+
+## [v0.5.11] - 2026-07-28
+
+_The Frame Budget Update_
+
+### Fixed
+- **[PERFORMANCE] Boot-Time Texture Generation Freeze:** `Environment.setup()` called `ProceduralTextureFactory.generateAssets()` synchronously — eleven asset-group builder functions drawing 30+ procedural canvases back-to-back with zero yields — and did so *before* the spawn flash overlay was ever raised, so the very first thing a fresh page load produced was an unresponsive frame, not the intended flash-to-black-and-fade-in. `generateAssets()` is now `async` and yields (`setTimeout(...,0)`) between each asset group, mirroring the yield pattern already used for chunk streaming in `processChunkQueue`. `Environment.setup()` now raises the flash overlay and yields one tick — letting the browser actually paint it — before awaiting texture generation, so the overlay masks the load instead of the load blocking the overlay. `main.js` awaits `setup()` via top-level await so nothing downstream runs against a half-initialized environment.
+- **[PERFORMANCE] Resolution Scale Ignoring Saved Settings on Cold Boot:** `RenderEngine`'s constructor hardcoded `resolutionScale = 2.0` (2x internal supersampling, 4x the pixel fill cost) regardless of what the settings menu showed. Returning players had this silently overwritten a moment later by `SaveManager.loadState()`, but a first-time session with no `level0_state` in `localStorage` never had that value touched — so new players rendered at 2x resolution scale for the entire session despite the "Internal Resolution" dropdown reading "100% (Native)". `RenderEngine` now reads the last resolution the player explicitly chose directly out of `localStorage` at construction time (`getSavedResolutionScale()`), independent of `SaveManager`'s own initialization order, falling back to 1.0 — matching the dropdown's own default — when no save exists yet.
+- **[PERFORMANCE] Shadow Map Reassignment Bursts:** `LumenGrid` re-prioritizes its 8 shadow-casting slots by proximity every frame; whenever a fixture newly took over a slot — which happens naturally while moving, as the "closest 8 lights" set changes membership — it forced that light's shadow map to re-render immediately and unconditionally, with no cap on how many of the 8 slots could reassign (and therefore force a same-frame shadow pass) at once. Profiling via injected frame-level instrumentation during an active Anomaly chase near the Archive sector traced the game's worst frame-time spikes directly to this: frames with 3+ simultaneous slot reassignments averaged 31.4ms of `render()` time (p90 39.6ms) against a 10.0ms baseline for churn-free frames, accounting for nearly all of the session's frames slower than 33ms — and reported by players as noticeable light pop-in. `LumenGrid.update()` now caps forced shadow-map updates to 2 per frame (`maxForcedShadowUpdatesPerFrame`); any additional slots that reassign in the same frame are queued (`_pendingShadowSlots`) and drained through the existing round-robin refresh over the next frame or two instead of all stacking onto the current one. Re-profiling the identical repro afterward showed the 3+ churn bucket's p90 render time drop to 19.9ms, with frames slower than 33ms falling from 35 to 2 over a comparable capture window.
+
+## [v0.5.10] - 2026-07-27
+
+_The Wreckage Update_
+
+### Fixed
+- **[WORLD] Floating Furniture Pile:** The rare NORMAL-sector "pile of furniture" set piece (three tables plus six chairs, ~2% spawn chance per POI cell) stacked its tables at fixed height offsets (`i * 0.8`) with only a 0-11 degree tilt on the X/Z axes, so instead of a toppled heap it read as a neat, barely-tilted column of tables hovering in place. A first pass at fixing this over-corrected by giving the tables fully random rotation on every axis — visually chaotic, but since the pivot for that rotation was the table's own center rather than a point actually touching the ground, tipping it any real amount just sent half the geometry through the floor. Rebuilt as a single hand-composed prop instead: one table gets an exact 180-degree flip about its own base so it rests tabletop-down with its pedestal sticking up like legs, a second table leans against it by pivoting around its own pedestal edge (not its center) so that contact point stays glued to the floor while the rest tips up, capped well under the angle where its tabletop overhang would dip below ground, and three chairs are scattered around it with the same edge-pivot trick used on one of them. Also caught along the way: `addFurniture` silently drops any object whose bounding box overlaps one already registered, so building the pile piece-by-piece (as the original code did) would have discarded most of the wreckage that's supposed to be touching — the whole pile is now assembled as one group and registered with a single call. Verified live in-engine by spawning the piece via the console and confirming it rests fully grounded from multiple angles.
+
 ## [v0.5.9] - 2026-07-26
 
 _The Line of Sight Update_
@@ -177,1099 +571,3 @@ _The Architectural Exodus & Agricultural Expansion Update_
 - **[GEOMETRY] Clinic Ceiling Collapses:** Previously, ceiling cave-ins were simulated by a massive, solid concrete block hanging mid-air from the ceiling. This has been replaced with a proper grounded, impassable rubble pile. The generation now includes a simulated dark void in the ceiling layer, scattered broken concrete chunks, exposed rebar, a severed ventilation duct, and fallen ceiling tiles resting on the rubble base. The collision matrix has been updated to track the grounded pile.
 - **[GENERATION] Clinic Collapse Frequency:** The threshold for a Clinic structural failure was previously an 8% probability per eligible path chunk, generating an excessive number of cave-ins per zone. The probability curve has been sharply tuned down to 1.5%, ensuring these collapses remain rare anomalies that yield roughly 1 or 2 per Clinic sector.
 - **[GEOMETRY] Impound Ceiling Raised:** The Impound sector no longer shares the claustrophobic 3.0-unit standard ceiling height. The base environment logic was updated to support dynamic sector heights, forcing the Impound roof up to a 6.0-unit elevation. The `buildPerimeter` structural kit was similarly synchronized to build 6.0-unit perimeter walls to mathematically seal the newly increased volume against the surrounding void.
-
-## [v0.4.15] - 2026-07-22
-
-_The Boardroom Bloom & Padded Annex Update_
-
-#### Added
-
-- **[GEOMETRY] The Annex Gets Dressed:** The Annex borrowed its floor and ceiling straight from the Clinic (`clinicMat`) and its walls from the shared Level 0 wallpaper — same materials as a generic corridor, on a zone billed as its own Research Annex. It now has a complete identity built from scratch in `_buildAnnexAssets`: walls are beige tufted/button padding (a 4x3 grid of radial-gradient pads with diagonal corner creases and a shared button at every seam — asylum-cell quilting, not office trim), the floor is a repeating Archimedean spiral medallion tile, and the ceiling is a bank of bright emissive-white diffuser panels with the same spiral inked in black directly onto them, a negative-image twin staring back down at the floor's own spiral. Repeat scale on both floor and ceiling is now tuned to the zone's actual footprint (`(chunkSize - 2) * cellSize` = 56 world units) so each tile lands on exactly one 4-unit hallway width instead of the arbitrary texture-space guess that used to put more than one corridor's worth of pattern under a single tile. The corridor light fixtures moved off the same 0xffaa55 hazard-amber every generic hallway and Impound use, to bright white, with coverage raised from ~55% to ~90% of eligible cells — since LumenGrid reads its real-time light color straight from the fixture's emissive value, the actual illumination now matches the ceiling art instead of reading like a recolored hallway.
-
-- **[GEOMETRY] Maintenance Tunnel Clutter:** The tunnels had structural pipes and hazard trim but nothing anyone had actually left behind while working there. Open cells with at least one adjacent wall now have a 75% chance of leaning one of three props against it: a spare-pipe stack (a proper 3-2-1 pyramid of six 2.4m rust offcuts), a cable spool (a 1.3m wire reel standing on its edge, sometimes with a length of cable trailing off across the floor), or a wheeled tool cart (waist-height shelf, visible casters, a toolbox and a couple of wrenches on top). The first pass came in sized like dollhouse furniture — 1m pipe stubs, a cart topping out at the knee — and the spool's core cylinder carried a stray 90-degree rotation that left it misaligned with the two discs it was supposed to connect, so it never actually spanned between them; both are now built at real hardware dimensions off the confirmed 1-unit-equals-1m scale (player eye height is 1.6). Pipe joints separately have a chance of a dark, rust-tinged leak stain pooling on the floor beneath them, built with the same overlapping-radial-gradient technique as the existing mold and ceiling-stain decals.
-
-#### Fixed
-
-- **[TEXTURES] Boardroom Wallpaper — Half a Tree, Repeating Sideways:** The fractal tree motif's canopy only reached about 56% of the way up its own wall texture (`drawFractalBloom` ran out of reach at recursion depth 5 / initial length 68 / branch ratio 0.7), and its branches stayed deliberately clear of the tile's left and right edges to avoid an old overlapping-trunks bug — so the 4x horizontal repeat read as four identical, isolated stamped trees with visible gaps between them, and the top third of every wall panel sat bare. Retuned to depth 6 / length 130 / ratio 0.78: the canopy now reaches to within 33px of the top of the canvas, and its outer branches spread edge-to-edge so neighboring repeats' canopies interlock at the seam instead of standing apart. A second, much fainter pass of the same recursive bloom (stroke/fill alpha dropped to a whisper) fills the negative space that opened up around the lower trunk once the canopy grew, reading as soft understory foliage rather than a second competing tree.
-
-## [v0.4.14] - 2026-07-22
-
-_The Yellow Man & Even Odds Update_
-
-#### Changed
-
-- **[GEOMETRY] Impound Fence Height:** The yard's chainlink fencing reused the room-wall height (3.0, floor to ceiling), reading as a solid partition instead of yard fencing you're meant to see over. Every fence dimension — panels, corner posts, gate posts, gate leaf, top rail — now scales off a single 1.8-unit constant instead, restoring the sightlines a chainlink pen is supposed to have.
-- **[GEOMETRY] Checkpoint Control Desk:** No longer dresses with its own standalone hazmat suit. Suits belong on the rack now, full stop — the desk area is terminal, screen, and nothing else.
-- **[GENERATION] Sector Selection, Now Bag-Based:** Each macro sector was drawn independently at random every time — mathematically fair per draw (1-in-11, no hidden weighting) but with nothing stopping the same handful from clustering together while others went long stretches unseen. Selection now pulls from a shuffled no-repeat bag, reshuffled once exhausted: every sector is guaranteed a turn at least once every 11 macro chunks, not just in the statistical long run.
-
-#### Fixed
-
-- **[GEOMETRY] The Little Yellow Man (Checkpoint Suit Racks):** Suit racks build each hazmat suit as a `Group`, position the group, then bake its child meshes straight into the instancing pipeline — but nothing ever called `updateMatrix`/`updateMatrixWorld` on the group itself, since it's never parented into the live scene graph where that would happen automatically. Every suit in the level baked its children to their bare local offsets instead of the group's actual position, collapsing every rack's suits onto roughly the same spot near world origin — directly under the player's fixed non-warp spawn point. Forcing `suit.updateMatrixWorld(true)` before the bake resolves the group's transform first; suits now render on their own racks instead of piled at spawn. Separately, the rack's own wall offset (1.82, against a wall face at 2.0) left only 0.18u of clearance — less than the suit's own depth — so the rail and suits read as flush against the wall; brought in to 1.5 to match the clearance every sibling prop in the same dress pass already uses.
-- **[GEOMETRY] Checkpoint & Annex Man Doors — Pop, Then Stuck Halfway:** One door orientation's leaf geometry is authored flush at rotation 0 with no rest offset needed, but was tagged `closedRot: -PI/2` with nothing ever setting `rotation.y` to match at creation — Three.js meshes default to 0, so the door displayed closed correctly by coincidence while the animation system privately tracked "closed" as -90°. First interaction snapped the visual from its true 0 toward that phantom baseline instead of swinging smoothly, and closing settled at the wrong -90° instead of true flush — a door leaf sitting perpendicular in its own frame, reported as "pops open, then reverts to stuck halfway." The companion orientation happened to use `closedRot: 0`, which matched its default rest rotation by coincidence, so it never showed the problem. Both the checkpoint man door and the identical annex-door builder elsewhere in the level shared this exact defect (same cached geometry, same wrong constant) — fixed in both, with an explicit `useXApproach` flag added so the swing-direction check still picks the correct side now that `closedRot` alone can't signal orientation.
-- **[GEOMETRY] Impound Vehicle Wheels:** `halfL`/`halfW` were re-derived per orientation with the same axis swap the wheel-placement loop already applied a few lines down — the two swaps cancelled out for lengthwise cars (correct by coincidence) and doubled up for sideways ones, placing wheels at the car's half-*length* on the width axis instead of its half-width. Every sideways-oriented car had its wheels floating nearly a full car-width off to the side of the body. `halfL`/`halfW` now stay fixed to the car's own length/width; the orientation swap happens exactly once, where it belongs.
-- **[GEOMETRY] Impound Vehicle Hood Tags:** The impound case-file tag pinned to a car's own pivot point, which sits dead center under the cabin and windshield (cabin spans y 0.84–1.40, overlapping the tag's old y 1.02). The tag rendered embedded inside the car's own cabin geometry — invisible, but still hit by the interact raycast, which doesn't check occlusion, so pressing E near a car could return a document with nothing visible to have triggered it. The tag now sits at the same longitudinal inset already used for the wheels (clear of the cabin's footprint by construction) and rotates with the body, landing cleanly on the exposed hood or trunk.
-- **[GEOMETRY] Impound Vehicles vs. Fences:** A 3.4-long car has only ~0.3u of built-in clearance to its 4.0-unit cell edge even before any placement jitter — the old +/-0.2 position jitter and +/-0.15 rotation could eat straight through that margin into a fence run on an adjacent wall cell. Both tightened so the worst case comfortably stays inside the cell.
-- **[GEOMETRY] Corridor Wall Vents Buried in Their Own Walls:** Wall-mounted vents pick one of 4 faces on their host wall cube at random, with no awareness of what's actually next door. Every wall cube already overlaps its neighbor's cell slightly to hide seams, so whenever the chosen face happened to back onto another solid wall cell, that neighbor's own geometry reached back further than the vent's 0.06u protrusion ever cleared — the vent rendered fully embedded in the neighboring wallpaper, present but permanently unseen. Face selection now re-runs the same fractal pass that decides wall-vs-open for the maze itself (a pure function of cell coordinates, no PRNG calls, so it can safely check neighbors without desyncing the chunk's random stream) and biases toward faces that are actually predicted open.
-- **[GENERATION] Airlocks Opening Onto Solid Walls:** Seven sector types (Archive, Server, Maintenance, Impound, Atrium, Chasm, Clinic) share one maze generator: a proper connected spanning-tree carve from the center outward, followed by unconditionally forcing the two cells nearest each of the sector's 4 gates open — regardless of whether the carve's random walk had actually reached that far. When it hadn't, a gate opened onto an isolated one-or-two-cell pocket, walled off from the rest of the sector on every other side: open the airlock, take a step, meet drywall. The generator now forces the full row and column through the maze's center open instead of just the gate-adjacent cells, guaranteeing an unbroken line from every gate to the center — the same guarantee Checkpoint's hand-built corridor already had.
-
-## [v0.4.13] - 2026-07-21
-
-_The Man Door & Impound Yard Update_
-
-#### Added
-
-- **[UI] Coordinate Teleportation:** Added a Teleport (X / Z) input feature to the debug control panel, allowing instant relocation to specific coordinates with automatic chunk generation to prevent falling into the void.
-
-- **[GEOMETRY] The Man Door & Checkpoint Side Rooms:** The Checkpoint's arms were solid fill with nothing behind them. A share of the fill cells that flank a corridor arm now hollow into pockets entered through a new door asset — the man door: a gray steel fire door built from the Research Annex's steel-door and brushed-steel-frame materials, set in checkpoint concrete under a hazard lintel so it reads from the hall, and wired into the same hinged-door system as every other interactive door (swings on approach, the Anomaly can shoulder through). Selection is a pure hash of the cell, so the rest of the chunk generates identically to before, and a run-exclusion rule guarantees every pocket's three non-door faces back onto solid fill — proven across 400 chunks: zero adjacent rooms, zero invalid placements, deterministic. Behind the door sits one of four seeded outcomes: a steel shelving unit stocked with cartons, a pallet-and-drum overflow pile, a genuine supply cache (battery + almond water — a real reward for the detour), or the rare one, an unlit room with a single chair facing the back wall in the dark. Tuned to ~3–4 rooms per checkpoint. One deliberate tension: the rooms are dead-ends with a door the entity can open, so ducking into one mid-chase is a gamble, not a safe room.
-
-- **[GEOMETRY] The Impound Yard Fills Up:** The Impound was chainlink pens and cardboard boxes — a lockup with nothing locked up. Open pen cells now spawn actual impounded property via a new procedural builder: cars (a body, cabin, tinted windshield and four wheels — sometimes up on cinder blocks with a wheel pair missing, in proper impound fashion), skid-mounted machinery (a compressor with a horizontal tank, exhaust stack, and a hazard-yellow control panel), and leaning stacks of three to six tires. Everything is assembled from boxes and cylinders on the existing shared materials — no imported assets — and placed through `addFurniture`, so each item gets one collision box and is skipped rather than clipped if it would foul a fence. Cars carry an impound tag on the hood (~60%), which is a real case-file document, so adding vehicles feeds the paper-trail mechanic instead of bypassing it. The old box/table/chair clutter still fires as a fallback so pens stay varied.
-
-- **[LIGHTING] Chasm Pillar Uplighting:** The Chasm's tower pillars rose out of the black fog lit by nothing. Each now gets a floor-set flood at its base — a hot red-orange fixture aimed at the nearest walkway — so the lower shaft glares out of the fog and fades to dark as it climbs. The aim logic scans the pillar's four neighbours and points the lit face at whichever one is actual catwalk, so it greets the player rather than pointing into the void.
-
-#### Changed
-
-- **[TEXTURES] Server Room Floor Design:** Redesigned the procedural vent generation to use a clean grid of 12x12 square holes with simulated depth instead of horizontal slats. This significantly reduces texture aliasing and Moiré patterns.
-
-- **[WEBGL] Anti-Aliasing & Filtering:** Switched the WebGLRenderTarget and procedural carpet texture from `NearestFilter` to `LinearFilter` and `LinearMipmapLinearFilter`. Enabled 4x MSAA on the render target to eliminate shimmering edges and Moiré artifacts while preserving the ability to emulate retro graphics via internal resolution scaling.
-
-- **[GEOMETRY] The Checkpoint Core (formerly the weird yellow partition):** The arms' crossing at cell (7,7) held a freestanding squeeze-partition — a slab of the overworld's yellow Backrooms wallpaper floating in the middle of a steel quarantine post, trimmed in dark wood-grain frames that read as unexplained black rectangles stuck to nothing. It's gone, and with it those frames. In its place: a giant floor-to-ceiling column of monitors and cables — a 1.3u equipment core (collision, entity blocker) clad on all four faces in a grid of screens (some live and glowing, most dead), topped with a metal cap and a cable trunk climbing a corner into the ceiling, six loose cables draping down, and cable coils pooled at the base. It's still the bottleneck — ~1.35u of walkable margin on every side means you route around it instead of squeezing through a gap. Deterministic from the chunk hash; no PRNG draws, and verified to build a single entity-blocker core with 76 decorative pieces and no degenerate geometry.
-
-- **[LIGHTING] Chasm Red Lights, Grounded:** The Chasm's red catwalk lamps hung at y≈3.8 on ten-unit ceiling wires at `baseIntensity` 0.8 — up out of the fog they were meant to cut through, which in this engine's model (a shared PointLight pool where cast brightness is `baseIntensity × distance-fade × slot-scalar` and colour comes from the fixture's emissive) meant they lit the ceiling and little else. They now sit at y≈0.55 on short deck stanchions — down in the fog layer — at `baseIntensity` 2.4 (3× brighter), hugging a walkway edge overlooking the drop instead of dead-center so they line the catwalks and rake red out into the black. The pointless ceiling wire is gone, the spawn rate nudged from 15% to 22%, and fewer of them are faulty so more stay lit and actually pierce rather than strobing in and out. (The little lamp mesh's own emissive glow is still clamped by the LumenGrid each frame; the added brightness is all cast light, which is what cuts fog.)
-
-#### Fixed
-
-- **[GENERATION] The Empty Chasm:** Pillars were a 5%-per-void-cell coin flip gated to the central band, which made a whole Chasm chunk rolling zero pillars roughly a one-in-eight event — reported, correctly, as "the first chasm I found had zero pillars." Each Chasm chunk now seeds 3–5 pillars up front onto cells it has confirmed are void (so it can never come up empty), with the old random scatter still stacking more on top and loosened from 5% to 10%. The seeding runs on its own local RNG so the chunk's main generation stream is untouched, and it's deterministic — same seed, same chasm. Verified across 1,200 chunks at four maze densities: zero empty chasms, every seeded pillar lands on an actual void cell, layouts stable.
-
-- **[GEOMETRY] Checkpoint Man Doors vs. The Dress:** A man door opens into the corridor arm in front of it, but the arm's quarantine dress — the hall-spanning decon curtain, side-hugging crate stacks, suit racks, drums, AV carts — was placed blind and fouled the doorway. The dress now checks, before it places anything, whether a man door opens onto the cell: the curtain (which spans the whole hall) is skipped near any door, and side props shift to the clear wall or drop entirely if both walls carry a door. Cells with no adjacent door draw the exact same PRNG sequence as before, so nothing else in the checkpoint shifts. Verified across 600 chunks — 1,938 arm cells facing a door — a prop lands on a door side zero times.
-
-- **[GEOMETRY] The Clinic Ceiling Collapse (formerly a giant white block):** The clinic's crouch-under obstacle was a single full-cell `ceilMat` cube hung at belly height — flat, white, referent-free, and because it filled the cell edge-to-edge in *both* directions it clipped straight through the privacy screens and gurneys in neighbouring corridor cells (which jitter past the shared boundary). Rebuilt on both counts. It now spans the full corridor *width* (no sidestep — you still have to crouch) but only 2.6u along the direction of travel, leaving clearance at the cell ends where the neighbouring screens and cots actually sit; the crouch mechanic is untouched, belly still at 1.22 with the mass running up to the ceiling. And it reads as a cave-in: a concrete structural mass carrying the collision, a ceiling-tile skin on the underside so it still reads as roof, a tilted broken slab sagging at the torn edge, exposed rebar raking out of the break, a severed duct end poking from the cavity, and fallen tiles with a leaning strut on the floor. Every hanging piece is pinned at or above the belly — verified across 40,000 random-rotation samples, the lowest debris point is 1.230, just above the 1.22 crawl line — so nothing dangles into the space your head passes through.
-
-## [v0.4.12] - 2026-07-21
-
-_The Ghost Protocol & Exhumed Records Update_
-
-#### Added
-
-- **[DEBUG] The Ghost Protocol:** God mode (`G`) grew from a stat top-up into a real debug rig. **Invincibility:** the Anomaly's kill check now respects god mode — it still hunts, corners, and stands inside you, it just can't finish the bite — and falling below the void plane places you back at y=3 with zeroed velocity instead of mutating the seed, which was quietly the worse debugging tax: one slip in the Chasm used to cost the entire world under inspection. **Ghost flight:** collision negated, `Space` ascends, `C` (held) descends, WASD at a fixed 110 (200 sprinting) regardless of exhaustion. The subtle traps are handled — flying through a wall no longer trips the auto-crouch/auto-squeeze detection (which would have folded the ghost into a 15-speed crawl mid-wall), the crouch toggle is suppressed so descending doesn't land you crouched, and the lean offset zeroes while cinematics are skipped so the camera can't drift a few millimeters sideways per frame. **Debug HUD:** backtick toggles a corner readout refreshing at 4Hz — seed string and hash, active sector, chunk coords, position, FPS, draw calls and triangles straight from `renderer.info` (the live scoreboard for the shadow scheduler and geometry cache), anomaly distance with grace timer and chase state, unclaimed-POI count and hops remaining, fixture and chunk counts, objectives, Coherence.
-
-#### Changed
-
-- **[GEOMETRY] The Door to Nowhere (formerly: a giant blue rectangle):** The oldest signal anomaly — a violet emissive slab — predated the detour catalog's standards and read as unfinished geometry, because it effectively was. First pass dressed it as a leaning monolith with a glowing rim, buckled tiles, and matching floor/ceiling stains; better, but still a shape without a referent, and this facility's horror vocabulary isn't shapes — it's domestic things in wrong places. Final form leans on the fiction's own obsession ("It doesn't use the doors. It doesn't need the doors. Why did we build doors?"): a standard wood-grain door in its jamb, standing free in the middle of the room, attached to no wall, sealed. The door is deliberately undersized in its frame, and a violet glow plate — thinner than the door, sandwiched inside its depth, but wider and taller — burns through every gap: 6cm up each side, 7cm under the header, and 3cm of light spilling out under a closed door. Geometry-verified: no coplanar faces, seams tucked at the jamb line, center occluded from both sides. It has no interaction handler, which the Research Annex already taught players to dread: the only way to know is to try. It won't answer.
-
-#### Fixed
-
-- **[NARRATIVE] The Buried Finding of Fact:** Macro zones lay a foundation plane at y=0.02. Floor documents spawned at y=0.015 — half a centimeter *under the floor*. Invisible, but their interaction boxes stayed live in the spatial grid, which produced the reported haunting: aiming at the records room's almond water served the sealed Finding of Fact from a paper that could not be seen, while the room appeared to contain no note at all. Three spawn sites were buried — the records room's sealed Finding, the Annex's loose office-floor documents, and the Archive stacks' scattered personnel sheets — meaning every floor paper in every foundation-bearing zone has been invisible since foundations were introduced, and the climax document the entire Inquest hinges on was physically unobtainable except by accidentally fishing its hitbox through the tile. All three sites raised to y=0.035 with a warning comment on the constant; the overworld's dangle-vignette sheets stay at 0.015 correctly (no foundation out there), and the Impound's property tags always rode safely on top of their carton stacks. Every honest playtest of the Inquest before this fix was a forced one-in-three guess. The records room now pays out what the code always promised.
-
-## [v0.4.11] - 2026-07-21
-
-_The Inquest & Dead Signal Update_
-
-#### Added
-
-- **[NARRATIVE] THE INQUEST:** The exit elevator no longer descends on touch. Interacting with it opens an inquest terminal: three findings on the form — the specimen that predates the site, the lost researcher sealing doors from the inside, the building transmitting its staff as payload — keyed `1`/`2`/`3` or clickable, with `E` to step back and the elevator still live for a return trip. The wording of each option is drawn from the seed's own sealed files. File the correct finding and the case closes: Coherence restores to full (certainty settles the mind) and the descent sequence runs as before. File wrong and the facility disagrees: a breaker-slam sting, the seed mutates, the world rebuilds, and a *different* cold case opens. If the sealed Finding of Fact was recovered from the records room, the terminal marks the matching option with `★ MATCHES SEALED FINDING` — reading is certainty. If it wasn't, the terminal says so plainly: filing without it is guesswork, one in three. The Paper Trail finally has a verdict at the end of it; every laptop is now a clue instead of a sanity tax, and the keypad room is the climax instead of a supply closet. Verified across fifty seeds: option themes align with finale indices, all three truths occur in the wild.
-- **[GEOMETRY] Three New Signal Anomalies:** The detour catalog doubles from three to six. **The Inverted Dinette:** a table and two chairs bolted to the ceiling, upside down, set for dinner. **The Sunken Fixture:** a functioning light panel embedded in the floor, glowing upward, wired into the real LumenGrid with a 40% chance of the faulty-flicker schedule — a working light where no light should work. **The Congregation:** five to seven chairs in a perfect ring, all facing inward at nothing. The Congregation's first draft faced outward — the chair prefab's backrest defines its facing and the ring rotation needed `-(ang + π/2)`, not `ang + π/2`; caught in review before the engine shipped a support group.
-
-#### Changed
-
-- **[MECHANICS] Signal Hunt Odds:** The hop roll that decides how many anomaly detours the radar inserts before each breaker went from 40% zero / 35% one / 25% two to **10% / 50% / 40%**. A full three-breaker run now averages ~3.9 detours. The radar is a tour guide now, not a delivery route.
-- **[MECHANICS] Type-Aware Signal Spacing:** The exclusion pool now tags entries as breaker or point-of-interest instead of treating everything as one species. Breakers repel each other at 60 units (was 50, addressing back-to-back objectives that felt like errands in the same hallway); POIs pack at 40 units from each other and only need 30 from a breaker — so the anomalies land *between* objectives, where a detour belongs.
-
-#### Fixed
-
-- **[MECHANICS] The Dead Detour Blueprint:** The point-of-interest anomaly blueprint (ceiling hole, felled dinette, violet panel) has been unreachable code since its prob was set to 0.028 — tied exactly with the dangle-tile entry. Cell assignment is `find()` over a descending sort, and with a tied threshold the stable sort guarantees the earlier entry intercepts every roll. Consequence: `pointsOfInterest` was always empty, the hunt-hop system had nothing to divert to, and 100% of radar signals resolved to breakers. Reported as "all three signals in a row were breakers — am I lucky?" No. Nobody was ever lucky. A two-million-roll harness confirmed zero POI hits on the old ladder and a 1.49:1 POI-to-breaker ratio on the new one (POI at 0.0235, stacked-tables re-laddered to 0.0215 to clear the window). A warning comment now sits on the entry so no future blueprint recreates the collision.
-- **[ATMOSPHERE] Backward Exit Fog Snap:** Sector detection is a point-in-rectangle test, and the blast door sits flush on that rectangle's edge. Walking in is seamless because the door's sector-force bridges the threshold — but its `approaching` check requires moving *toward* the door, so backing out through an open door failed every condition at once: outside the rect, moving away, force dead. The fog snapped to the overworld's thin haze the frame you crossed the line, with the door still open and the zone's whole interior on display, unfiltered. Considered and rejected: rebuilding the v0.4.9 dual-shell airlock (removed deliberately — the corridor bled generic architecture into every zone's identity; not trading a sensor bug for an identity bug). Actual fix: a Schmitt trigger on sector detection. A zone is *entered* at its tight bounds but only *released* 10 units past them — by which point the slider has sealed the sightline. The sticky is set exclusively by the rect test, never by the door force, so skirting past a zone's open door from outside still can't glue its atmosphere to you along the wall. Verified against the full walk path: enter, back out, hold through the threshold, release beyond the margin, no ghost atmosphere on re-approach.
-- **[UI] Overlay Close Dispatch:** The close-document handler tested `style.display !== 'none'`, but an overlay that has never been opened has an inline display of `''` — so the first document close of any session silently tripped the *keypad* branch, hiding a keypad that was never open and dispatching a phantom cancel. Both keypad and inquest branches now require `=== 'block'`.
-- **[INPUT] Verdict Keys vs. Inventory:** `1` and `2` dispatched use-battery/use-almond-water unconditionally — including through open overlays, which mattered rather a lot once 1-2-3 became verdict keys. Item use is now gated on not reading. Filing a finding no longer chugs an almond water.
-
-## [v0.4.10] - 2026-07-21
-
-_The Scheduled Shadows & Open Archive Update_
-
-#### Added
-
-- **[NARRATIVE] Terminal Archive Paging:** Browsing the recovered archive used to mean closing the overlay and re-pressing E once per file — reading nine documents meant nine full interact cycles. Arrow keys now page the archive while a terminal is open: `◄`/`▲` for the previous file, `►`/`▼` for the next, wrapping at both ends, with a soft page-turn click per step. A terminal's first read still deals a fresh fragment from its zone pool and seats the cursor on it, so paging works immediately instead of only after re-access. While a document is open, arrow keys no longer leak into movement state (they were setting walk flags underneath the overlay this whole time); WASD passes through untouched. The footer hint now reads `[ ◄ ► BROWSE RECOVERED FILES ]` once there's more than one file to browse. Browsing is free — the Coherence scar stays where it belongs, on first discovery and the toll at close. Tapes, paper notes, and keypads are unaffected.
-
-#### Changed
-
-- **[ARCHITECTURE] The Sector Registry:** A macro zone's identity was scattered across five homes in three files — fog density in `Environment`'s constructor, fog tint in a ten-case switch inside `updateLights`, and ambience DSP, footstep foley, and spatial reverb in three separate tables inside `AcousticEngine` (two of which were object literals rebuilt from scratch on every single `update()` call, a quiet per-frame allocation that had no reason to exist). New `Sectors.js`: one row per zone carrying fog, tint, ambience, foley, and reverb, with fallbacks preserved exactly (CLINIC still inherits the default room reverb, INCINERATOR and CHASM still fall through to `DEFAULT_FOLEY`, and NORMAL/EXIT/CHECKPOINT still resolve to the base haze so the fog-blend rate check keeps working). Every one of the sixty-plus transplanted values was asserted against the originals. Blueprint materials stay in `TheArchitect` and zone behaviors (the archive's whispering patrons, the atrium rain) stay in the DSP — the registry is palette, not construction. Zone eleven is now one row plus one blueprint.
-
-#### Optimized
-
-- **[PERFORMANCE] Shadow Map Scheduling:** All seven shadow-casting point lights re-rendered their six-face cube maps every frame because `shadowMap.autoUpdate` defaults to true — up to 42 hidden depth passes per frame against a scene that is almost entirely static, and empty light slots at intensity zero paid the same bill as live ones. Each shadow now re-renders only when its light is re-seated onto a new fixture, when a hinged door, slider panel, or vent grate is actually mid-swing (the three animation paths raise a dirty flag on exactly the frames they move), or when the one-per-frame round-robin sweep reaches it as a safety net for freshly built chunk geometry. Steady state drops from 7 cube map renders per frame to 1; simulated over 60 frames: 60 renders where the old pipeline performed 420. Shadows of moving doors keep full per-frame fidelity, because a swinging door briefly restores the old cost — which was the baseline anyway.
-- **[PERFORMANCE] Zone-Builder Geometry Cache:** Fifty-eight inline `new THREE.BoxGeometry`/`PlaneGeometry` allocation sites in the zone builders minted a unique `uuid` per call, which meant the `_compileInstances` batcher — which groups strictly by geometry uuid — filed identical doorway headers, jambs, hazard trims, staircase steps, wall vents, fence rails, and clinic props into groups of one and drew them solo, forever. All sites now route through a keyed cache (`_boxGeo`/`_planeGeo`/`_cacheGeo` on `Environment`), so repeats share geometry and actually instance. Every hinged door in the facility now shares two orientation geometries. Cache keys are exact deterministic dimensions, so the cache tops out around sixty entries for the session; the disposal path already exempted cached uuids. One near-miss caught mid-surgery by the mutation audit: the annex laptop screen ran `geometry.translate(0, 0.12, 0)` after fetching — harmless on a private geometry, but on a shared one every laptop built would have shoved all screens 12cm higher, compounding. The translate now lives inside the cache factory and applies exactly once.
-- **[PERFORMANCE] Standard Depth Buffer:** `logarithmicDepthBuffer: true` made every material shader write `gl_FragDepth` per fragment, which defeats early-Z rejection — a real tax in a fog-heavy corridor renderer with this much overdraw, purchased to solve a z-fighting problem the decal materials already solve themselves (mold, stains, and glow all carry `polygonOffset` and `depthWrite: false`). At near 0.1 / far 100, standard 24-bit depth resolves roughly 1.5mm at 50 units; the closest coplanar pair in the scene sits 10mm apart. Log depth is now off by default, with a `?logdepth` URL parameter as the escape hatch for side-by-side comparison on real hardware.
-
-## [v0.4.9] - 2026-07-20
-
-_The Hermetic Threshold & Salvage Yard Update_
-
-#### Added
-
-- **[AUDIO] A Blast Door That Sounds Like One:** Sliding blast doors dispatched the exact same `somatic-door` event as every wood-grain hinged door in the facility, so they played the identical light square-wave creak regardless of the fact that they're pneumatic steel slabs. The slider's open/close events now carry a `variant: 'blast'` tag that routes to a new dedicated voice — a heavier sawtooth rumble sliding from 65Hz down to 28Hz under a bandpass noise sweep from 2600Hz to 200Hz, reading as a hydraulic hiss grinding into a low metal thud. Hinged doors, keypad doors, and the breaker panel are untouched.
-- **[MATERIALS] Annex Industrial Doors:** The Research Annex's office doors were wood-grain slabs in wood jambs — visually identical to every other door in the facility despite the zone's "locked door" narrative gimmick depending on doors looking uniform on purpose, not looking generic by omission. New dedicated door assets: a brushed-steel face with a welded frame seam, a mid-rail, rivets, a small wired-glass observation window with cross-hatched wire mesh, a black/yellow hazard stripe, a scuffed kick plate, and a stenciled "STAFF ONLY / SUB-LEVEL B" placard, framed in matching brushed-steel jambs and header instead of wood. Surrounding partition walls stay the ordinary office wallpaper, so the door itself reads as heavier-duty than its surroundings.
-- **[MATERIALS] The Impound's Salvage-Yard Redress:** The Impound (chainlink storage-lockup zone) was still ceilinged in the shared clinic sterile-panel tile and walled in the overworld's yellow wallpaper, despite every other macro zone getting its own distinct treatment in the v0.4.7 Distinctiveness Pass. New `impoundWallMat`/`impoundCeilingMat`: rusted, riveted corrugated galvanized siding on the perimeter walls and a matching corrugated tin roof underside overhead, rust bleeding from the panel seams on both, sharing one corrugation generator so the walls and ceiling read as a single built structure.
-
-#### Changed
-
-- **[ARCHITECTURE] The Hermetic Threshold (Entrance Hallways Reverted):** The dual-shell entrance system — an outer blast door, a 3-cell concrete corridor, and a second inner blast door bored straight into every zone's own interior — is gone. Each side of a macro zone now gets exactly one sliding blast door sitting flush on the chunk's true boundary; whatever's immediately behind it belongs entirely to that sector's own `build()` logic, same as before entrance hallways existed. The concrete corridor was showing up as generic hallway geometry inside every zone regardless of theme (worst in the Incinerator, see Fixed below); removing it restores each zone's own interior identity instead of a shared architectural skin bleeding through all of them.
-- **[GEOMETRY] Corn Maze Ground Litter, Take Three:** Loose husks were originally a single 0.06×1.0 box wearing the tall wall corn texture (read as a stray green straw), then individual dried-husk-fragment props. Husks are now baked directly into the `dirtMat` floor texture as rotated, tan/gold leaf-litter smears with a fiber midline — sixteen per tile, tiled across the whole floor, zero added geometry. The dropped-cob prop that replaced the straw went through one pass to stop it reading as a fluted drink cup (near-equal radii, more sides, jittered irregular kernels instead of a printed grid) before a second look confirmed it still read as a tall boy from a fast-food counter; the cob prop and its texture/geometry generation are removed entirely rather than iterated on further. The Atrium floor has no loose ground-litter props left, husk or cob.
-
-#### Fixed
-
-- **[GEOMETRY] Incinerator Entrance Obstruction:** The Incinerator's solid 8×8 rusted core block spanned local cells 4–11 on both axes with no exception for the cross-shaped cell line the entrance hallways connect to — so the inner blast door opened directly onto a flush wall one cell later, with zero clearance to even step inside. The block now excludes the door-facing axis (`isMainPath`), and that excluded strip falls through to the room's own ambient pipe/valve decoration rather than being dressed up as more hallway ducting, so it reads as a walkway through the machine room instead of a corridor punched through it.
-- **[GEOMETRY] Atrium Illusion Seams:** Two "you can see underneath it" gaps in the corn maze's environmental illusions. The void-shroud skirt curtain that seals sightlines above the perimeter wall was inset a fixed 4.5 units from chunk center regardless of the wall's actual position — for this chunk size that left roughly half a unit of open gap between the wall's inner face and the black curtain, visible right at the wall. It now derives its offset from the wall's own half-width instead of a fixed constant, hugging the wall's inner face with a hair of overlap. Separately, the corn maze's interior "night sky" plane floated a full 2 units above the corn stalk tops (4.0) and the leaning pole prop (~4.3) with nothing but empty air between them; it now sits at 4.6, just clearing the tallest prop, cutting the visible gap by 70% and physically overlapping the (now-flush) perimeter skirt where the two meet.
-
-## [v0.4.8] - 2026-07-20
-
-_The Homegrown Math & Sticky Light Update_
-
-#### Added
-
-- **[ARCHITECTURE] Homegrown Vector Math:** Introduced `Vec3.js` and `AABB.js` — zero-dependency vector and axis-aligned bounding box classes that duck-type against `THREE.Vector3`/`THREE.Box3` rather than requiring them, so the two can sit side-by-side in the same expression without either one aware of the other. `AABB` also carries its own static ray-box slab intersection (`rayIntersectsBox`), replacing entity sight-checks that previously stood up a full `THREE.Raycaster` just to test a ray against spatial-grid boxes.
-
-#### Changed
-
-- **[ARCHITECTURE] The First Migration Off Three.js Math:** `PlayerController.js` and `SomaticInput.js` now run entirely on the homegrown math layer — velocity, collision boxes, lean offsets, and the world-direction query behind somatic interaction all resolve through `Vec3`/`AABB` with zero remaining `THREE` references. `Anomaly.js` and `TheArchitect.js` followed for their collision and pursuit math specifically (scratch vectors, pursuit boxes, seven static collision-box construction sites, and the entity's line-of-sight check) while leaving mesh, material, and geometry construction on `three` where it belongs — the spatial hash grid never cared what type built its boxes, so the split cost nothing. Two dead fields (`_euler`, `_moveDelta` in `PlayerController`) that were constructed but never read got removed rather than carried across the migration.
-- **[DYNAMIC ILLUMINATION] Desynchronized Flicker:** Faulty fixtures no longer share a single flicker rhythm. The old system ran every damaged light through the same three sine frequencies with only a phase offset, which reads as a synchronized strobe once you have more than one in view. Each fixture now keeps its own event schedule — a randomized wait, a 40-160ms dip to a randomized depth, and a 40% chance of an immediate stutter before the next randomized gap — so fixtures genuinely desync instead of pulsing to a shared beat.
-- **[MATERIALS] Duller Diamond Plate:** The chasm floor and incinerator foundation material (`diamondPlateMat`) dropped from `metalness: 0.55/roughness: 0.45` to `0.25/0.75`. Keeps the metal read from the texture while substantially softening and broadening specular highlights, so any light reassignment near the boundary of the active pool reads as a dim shift rather than a sharp pop.
-
-#### Optimized
-
-- **[PERFORMANCE] Shadow-Casting Light Budget:** Cut `LumenGrid`'s simultaneous shadow-casting point lights from 10 to 7. Point light shadows render as six-face cubemaps — ten of them near the player meant up to sixty extra depth passes a frame, the single heaviest cost in the render pipeline and the primary suspect behind a measured cross-browser frame rate gap on identical hardware.
-- **[PERFORMANCE] Active Light Pool:** `maxActiveLights` settled at 32, down from the original 40. Fewer simultaneously-lit fixtures means a shorter light loop in every `MeshStandardMaterial` fragment shader, at a size that still leaves comfortable headroom above the boundary-contention threshold that motivated the hysteresis fix below.
-
-#### Fixed
-
-- **[DYNAMIC ILLUMINATION] Active-Light Rank Flapping:** `LumenGrid` rebuilt its ranked list of the nearest lights from scratch every frame with no memory of the previous frame, so a fixture sitting near the cutoff could flip in and out of the active set from distance jitter alone — no player movement required. Visible as lights (and their floor reflections) popping in and out, worst in dense fixture clusters like the chasm's catwalk lamps. Fixtures that were active last frame now carry a small ranking bonus into this frame's sort, so a challenger has to be meaningfully closer, not marginally closer, to take the slot. Simulated against a cluster of ten near-equidistant fixtures: 760 on/off transitions across 300 frames dropped to 4.
-- **[GEOMETRY] Cache Leaks Behind the Instancing System:** `geoCache`'s contract is that a marked `uuid` is permanent and exempt from disposal — two places broke that promise by marking geometry that was never actually reused. `TheArchitect.js`'s tape-recorder prop built and permanently marked a fresh geometry on every spawn; `Environment.js`'s sector doorway block did the same across nine geometries (jambs, header, awning, cladding, door panel/stripe/rib) on every single doorway generated for the life of the session. Both now key into `geoCache` by shape and orientation instead, so repeats share geometry rather than leaking. As a side effect, previously-identical props that never matched on `geometry.uuid` can now actually batch into the existing `InstancedMesh` compiler instead of silently falling back to individual draw calls.
-- **[GEOMETRY] Chasm Void-Shroud Exterior Bleed:** The sightline-sealing skirt planes in open-top zones (chasm, atrium) were positioned using the same half-chunk-width offset as the canopy above them, which put them roughly 0.01 units inside the actual perimeter wall's outer face — close enough to z-fight, and since the shroud material is double-sided, visible from the exterior face too, fighting with the wall's yellow wallpaper from the neighboring sector. Inset the skirts 4.5 units toward the zone interior, clearing the wall's inner face by roughly half a unit on both sides of a chunk.
-
-## [v0.4.7] - 2026-07-19
-
-_The Corn Maze & Paper Trail Update_
-
-#### Added
-
-- **[NARRATIVE] THE PAPER TRAIL:** A seeded StoryEngine turns every run into a procedural cold case. Each seed generates a fixed cast (a research lead, a custodian, an archivist, and one who didn't come back), a project name, an incident timeline, a 4-digit access code, and one of three truths — the story is a property of the world, not a dice roll per note. Documents are now zone-aware: annex laptops serve research reports and unsent mail, archive sheets serve personnel records and burn orders, impound tags inventory the belongings of the missing, audio logs crackle from tape, and the original memos live on in the general pool. The access code is written down in exactly two places; exactly one locked annex door per research wing carries a glowing security keypad, and behind it: batteries, almond water, and the sealed Finding of Fact. Reading still costs coherence — the whole truth has a sanity price. Fragment collection is tracked as a case file readout on every document.
-
-- **[NARRATIVE] Networked Terminals:** Laptops (PC_ documents) are wired into a shared recovered archive. A newly discovered terminal's first read still deals a fresh fragment from its zone pool, but every subsequent read — at ANY terminal — browses the full archive of everything recovered so far, one file per read in discovery order, with a FILE n OF m header and wraparound. Browsing never touches the zone pools, paper notes and tapes stay single sticky documents, and the doc overlay hints that terminals can be re-accessed. The facility's mail server outlived its staff.
-
-- **[GEOMETRY] The Corn Maze:** Refactored the Atrium sector to generate a procedural corn maze using the core recursive backtracker. Added high-fidelity procedural `cornMat` (with curved stalks and organic leaves), `dirtMat` (with soil clumps), and `nightSkyMat`.
-
-- **[GEOMETRY] The Endless Field Shell:** The corn maze's perimeter walls hide their yellow wallpaper behind an optical illusion: unlit silhouette panes (MeshBasicMaterial, immune to all lighting) showing rows of crop silhouettes receding into pure black. Glimpsed between the corn rows, the maze appears to sit in an endless dark farmland stretching to nothing — the maze itself feels like the only lit place in the world. Panes are individually placed rather than instanced (per-instance shade tint would band the darkness) and excluded from the spray-tag raycast — the horizon cannot be painted.
-
-- **[AUDIO] Corn Maze Nightscape:** Irregular wind gusting (two incommensurate slow sines swelling and dying, filtered to 150Hz) replaces the steady machine hiss, the 432Hz peace-pad is removed, the sub rumble drops to 35Hz, and the room tone becomes stalk rustle plus a soft two-note owl call (new 'hoot' voice, pure descending sine, double-fired ~400ms apart) every 5-15 seconds.
-
-- **[ARCHITECTURE] The Suspended Labyrinth:** Rewrote the Chasm sector to generate a procedural maze of suspended rusted catwalks over the void, complete with adaptive corner railings, hazard lights, and plunging support pillars.
-
-- **[ARCHITECTURE] Universal Blast Doors:** Refactored macro-zone boundary generation via `buildPerimeter` to automatically inject the dual-shell blast doors at all cardinal entry points for all macro zones.
-
-#### Changed
-
-- **[MECHANICS] Safe Teleportation:** Re-anchored the `Z` key teleportation coordinates to the 1st step inside the Northern blast door path (`(7,1)`) across all macro zones to prevent spawning inside pillars, voids, or solid geometry.
-- **[GEOMETRY] Visual Bulkheads:** Added a horizontal transition awning over all macro zone blast doors to lay perfectly flat over the threshold, obscuring ceiling height discrepancies between adjacent sectors.
-- **[ARCHITECTURE] Clear Paths:** Re-engineered the Clinic generation to enforce a strict no-spawn zone along the major cross axes (`localX=7`, `localZ=7`), preventing cots, privacy screens, and cardboard boxes from blocking the entryways.
-- **[GEOMETRY] Precise Railings:** Extended the `CHASM` rusty railing lengths to `this.cellSize + 0.4` to ensure perfectly sealed, overlapping geometry on both inner and outer turns without 0.4m clipping gaps.
-
-#### Removed
-
-- **[PLATFORM] Mobile Support:** Level 0 is now a desktop-only experience. Excised the entire touch input layer (virtual joystick, swipe-look, touch state and per-frame joystick axis mapping in the PlayerController), the on-screen RUN/CROUCH/LIGHT buttons and their DOM/CSS, the portrait orientation warning, and the mobile light-budget throttle in the LumenGrid (all clients now get the full 40 lights / 10 shadow-casters). Critically, the removed mobile overlay was also the codebase's ONLY pointer-lock entry point — desktop mouse capture is now properly bound to the game canvas itself, with UI overlays unaffected. For environments that deny the Pointer Lock API entirely (IDE-embedded previews like WebStorm's JCEF browser, which neither grant the lock nor reliably fire pointerlockerror), the input degrades to a drag-look fallback after a 400ms grace window: hold left mouse to look, right-click peek preserved. Real browsers are unaffected, and a successful lock always clears the fallback.
-
-#### Fixed
-
-- **[WORLDGEN] The Unspawnable Exit Switch:** The structural selection cascade (`find(roll >= prob)`) requires strictly descending probability order — each entry owns the band between its prob and the previous entry's. v0.4.4 inserted the Ventilation Bulkhead at 0.028 ABOVE the 0.03 exit switch, breaking monotonicity: every roll the switch could match was captured first by the bulkhead (later the Settling Field). Monte Carlo confirmation: zero switch spawns in one million rolls — the objective loop has been silently uncompletable since July 15. The matrix is now explicitly sorted descending at build time so ordering violations are structurally impossible, and the tail bands were rebalanced to prioritize the objective: exit switch takes 0.032 (band 0.032-0.035, ~0.3% of wall cells), Compression Archway 0.03, Settling Field 0.028. The signal tracker itself was innocent — it reported WEAK - RELOCATE because there was, in fact, nothing anywhere to point at.
-
-- **[NARRATIVE] Code Anchoring & Sticky Documents:** The seeded per-zone shuffle can no longer bury the access code — the code-bearing entries (IT Bulletin 7 in the annex, the Burn Order in the archive) are re-seated among the first three pulls of their zone after shuffling, matched by marker phrase rather than code digits (the hours field can be four digits and collide). Documents are now sticky: a physical note or laptop keeps the fragment it dealt on first read forever, so re-reading no longer draws new cards, changes a document's contents, or drains the zone pool into DATA CORRUPTION. Verified by test across multiple seeds: anchoring bounds, re-read stability, pool integrity, and cross-instance determinism.
-
-- **[NARRATIVE] Keypad & Density Fixes:** Keypad success previously routed through the document-close handler, which dispatched keypad-cancel first — nulling the pending door so the unlock hit nothing while the cancel path's door blip played anyway (the infamous "sound but no door"). Success now fires before the overlay closes. Keypad frequency cut from ~20% of all annex doors to exactly one per chunk via a per-chunk claim set (cleaned up with chunk disposal), restoring the records room to singular status.
-
-- **[GEOMETRY] Corn Maze Threshold Plates & Sky Coverage:** The corn maze's night sky covers only the maze interior (local 2..58), while a metal plate ring at ceiling height caps the entire perimeter band — including every threshold alcove — so entering means passing under steel before the sky opens overhead. (The original 60x60 sky plate was both off-center and full-bleed in the wrong places: its gap showed void over some thresholds while its coverage put stars over others.)
-
-
-## [v0.4.6] - 2026-07-19
-
-_The Ground Truth & Zone Identity Update_
-
-#### Added
-
-- **[TEXTURES] Diamond Plate & Charred Ceiling:** The incinerator now owns both of its horizontal surfaces. The foundation swaps rusted iron for a procedural diamond tread plate — alternating 45-degree 3-bar clusters with relief highlights, grime streaks, and half-metallic response — while a new per-sector ceiling overlay system hangs a charred riveted-panel plane below the shared ceiling: soot blooms, plate seams, corner rivets, and faint ember-glow cracks. Both are canvas-generated at init and registered as shared assets.
-
-- **[GEOMETRY] Continuous Ductwork:** The fire duct network now fully connects, including gallery corners — the two mid-lane runs build independently per cell, so corner cells where both lanes meet produce full duct crossings instead of dropping one run's block. Walk-through gaps became overhead arches — the run rises at both cell edges, seats on the neighboring duct ends, and bridges above head height. Where mid-lane ducts meet the door corridors they arch over the walkway and tee into the corridor spine. Feed ducts are now complete circuits — a riser column climbs off the low mid-lane run, crosses the gallery at ceiling height, and runs into the furnace core, with feed rows chosen so risers always land on solid duct segments (never arches or corridors). Lattice crossings always get junction collars, and hanger rods anchor the overhead pipe runs on straight segments. All overhead ductwork (corridor spines, feeds, arch bridges) now clears the standing player's 2.5-unit collision ceiling, eliminating invisible head-height barriers.
-
-- **[GEOMETRY] The Combustion Galleries:** Replaced the incinerator ring's sparse scatter with a dense procedural mechanical maze. Mid-lane fire ducts now run the length of every gallery at torso height — forcing crawl-unders through the 0.8-unit gap beneath — punctuated by riser elbows that turn and vanish into the ceiling every fourth cell. Open lanes sprout vertical pipe clusters with hand-valve wheels, an overhead lattice of instanced pipe runs threads the entire ring at two heights with junction collars at crossings, and feed ducts jump from the galleries into the furnace core. Door approach corridors stay floor-clear beneath an overhead spine duct.
-
-- **[DYNAMIC ILLUMINATION] Ember Grilles & Cage Sconces:** Rebuilt the furnace core's wall fixtures — the old rotated ceiling panels aimed their single emissive face into the wall and read as dead black rectangles from every angle. Sconces are now a rust housing holding a fully-emissive cage lamp (every face glows) with the PointLight repositioned proud of the fixture, and now mount on all four faces of the core. Static ember grilles bleed hot orange light from duct flanks and corridor spine undersides.
-
-- **[GEOMETRY/ATMOSPHERICS] The Overgrown Court (Atrium Revamp):** Demolished the christmas-tree farm. The atrium is now a failed corporate garden court built around its unique structural feature — no ceiling, just void. Four paved walkways meet at a dried tiered fountain in a steppable basin with moss claiming its crown; raised planter beds hold leaning trees with irregular mottled-foliage tiers (a new procedural leaf texture), one in five dead and bare-branched; wooden benches face the paths; four warm garden lanterns provide the zone's only warm light. Vines dangle collisionlessly out of the darkness overhead — whatever they hang from is not on this floor. The zone gains its own room tone (wind-wash noise bed, soft earth footsteps, rustling leaves and echoing water drips every 5-15 seconds) and a humid overgrowth-green fog tint.
-
-- **[ATMOSPHERICS] Archive Room Tone:** The archive now has its own sensory fingerprint — a quiet library that isn't actually quiet. Every 4-13 seconds, an unseen patron whispers, coughs (new bandpass thump voice), or turns a page (new dry high-frequency rustle voice) at a randomized distance in the stacks, washed through a new long-soft reverb profile (0.35s delay, 0.45 feedback). The sector mix gains a faint air-hush and a lower 45Hz rumble, footsteps go carpet-muffled through a dedicated foley profile, the fog shifts to a grey-brown smoke haze distinct from the backrooms yellow, and the ambient dust cloud triples in density with larger motes — paper dust hanging in the air.
-
-- **[GEOMETRY] The Archive Stacks:** The archive's maze walls are no longer solid concrete monoliths (which, memorably, generated their document boxes *inside* the solid mass — the collection was entombed in the walls). Each maze wall cell is now a double-sided steel archive stack oriented along its wall run: end uprights, a full-height entity-blocking center spine, four wooden shelf levels and a top cap, faced on both sides with packed book rows — a procedural spine texture (muted cloth bindings, edge highlights, occasional missing volumes) on instanced slabs that randomly shorten and slide to read as full, picked-over, or half-empty — plus manila file boxes shelved among the books. Aisles gain dropped paperwork and stacked file boxes; the dying broken-light ambience is preserved.
-
-- **[GEOMETRY/ATMOSPHERICS] The Impound (Poolrooms Rename & Retheme):** The "Poolrooms" never had a pool — it was a chainlink maze wearing the wrong name. Renamed to THE IMPOUND across all systems (safe now that atmosphere detection reads built zone IDs from the registry) and given its spatial narrative: a storage lockup of wire pens holding impounded belongings — carton hoards, lone tables, huddled pairs of chairs — visible through the mesh but fenced out of reach. Roughly 1 in 7 fence runs is a pen gate left ajar on a visible swing (collisionless wire, framed by steel posts), full fences gain rusted top rails, and fence geometry is now cached and instanced. The amber-lights-vs-teal-fog clash is resolved by committing to sodium amber: fog now glows 0x7a6238 to match the lamps. New room tone: chainlink shivering against its posts (new 'rattle' voice) and distant gate creaks every 6-16 seconds, over concrete-scuff footsteps and mid-size yard reverb.
-
-- **[ATMOSPHERICS] The Distinctiveness Pass:** Every macro zone now fully diverges from the yellow overworld. Ceilings: all zones override the shared stained-tile ceiling with sector-appropriate overlays (sterile panels for clinic/boardroom/annex/poolrooms, raw concrete for archive/maintenance/checkpoint/exit, vent grid for server; the incinerator keeps its charred plates). Open-top zones (atrium, chasm) gain a void shroud — an unlit black canopy at y=9 with skirt planes sealing the band above the wall line, so sightlines can no longer escape over the walls into neighboring sectors. Fog: server (cold machine blue-grey), maintenance (oily brown-grey), boardroom (corporate grey), and annex (institutional beige) join the tinted-fog roster. Acoustics: the annex gets a hushed office mix with crisp linoleum footsteps and dead-small-room reverb; server and boardroom get proper reverb profiles (rack-deadened vs. glass-bright). Server hall volume pulled back from launch levels (noise 0.5 to 0.2, brown layer 0.12 to 0.05).
-
-- **[AUDIO] Server Hall Roar & Grate Steps:** The server sector no longer shares the overworld's ambient hum. Its noise bed opens to 0.5 gain with the shared filter swept up to 2400Hz (white/pink fan wash), stacked over a new dedicated brown-noise layer (deep 140Hz lowpass, swelling to 0.12 only in-sector) and the existing 35Hz sub rumble — the brown/pink/white spectrum of a running server hall. Footsteps get a dedicated metal-grate foley profile: 620Hz triangle ring through an 1800Hz bandpass with a 5ms attack, so every step clanks on the floor grating.
-
-- **[GEOMETRY] The Research Wing (Annex Revamp):** The Async Research annex is no longer a sparse hall of microwave-shaped CRTs. Three cross corridors (plus the central spine) are now lined door after door with framed wooden doors — roughly one in three actually opens; the rest are permanently locked, visually identical, and silent when tried. Openable doors lead to single-cell offices that may hold a desk with a glowing open laptop (readable through the existing document system), a note dropped on the floor, a stack of cartons, or nothing at all — an empty room behind an unlocked door being its own kind of wrong. Solid mass fills the space between pods; the warm corridor panel lighting is preserved.
-
-- **[GEOMETRY] Clinic Stack Physics:** Clinic carton stacks no longer defy gravity. Previously each box rolled an independent position (staircasing sideways up to 2/3 of a box per level — the "slinky"), an independent yaw, and a tip-over that could strike mid-stack, leaving upper boxes hovering over a sideways box too tall for its slot. Stacks now share a base with small cumulative per-level drift clamped so the top box's center of mass never leaves the base footprint, yaws stay roughly aligned with per-box wobble, and only the top box may tip over. Tipped cartons use YXZ rotation order (tip, then spin about the world vertical) — default-order yaw swung their corners through the floor plane, burying them up to 0.12 units — and correctly stand their 0.6 depth tall.
-
-- **[GEOMETRY] Cardboard Everywhere:** The archive's manila carton material now dresses the clinic's stacked clutter boxes (same stacking and occasional tip-over behavior) and replaces the Level 0 sprawl's structural clutter crate — formerly a bare wood block — with a stack of two to three tapering, yaw-jittered cardboard cartons that keep the original's entity-blocking role. One shared carton geometry, instanced everywhere.
-
-- **[TEXTURES] The Carton Catalog:** Four procedural box identities now interchange per-box at every non-shelf carton spawn (clinic clutter, sprawl stacks, archive aisle piles): the manila records box, a moving box with packing-tape seam and marker scrawl, a fruit-brand banana box with blue-and-yellow oval and handle hole, and a shipping parcel with chevron-printed tape, barcoded label, and a legally distinct smiling arrow. Archive shelves remain strictly manila — no bananas in the records.
-
-- **[GEOMETRY] The Boardroom Fishbowl Maze:** Demolished the boardroom's single strip of tables floating in an empty hall. The floor swaps the black-mirror tile (roughness 0.1 / metalness 0.6) for a warm polished large-format office tile, and the space is now a full glass-partition grid: mullion-framed transparent panes on lines at local 3/6/9/12 with door gaps at every perpendicular index % 3 === 1 — which makes row 7 and column 7 guaranteed clear corridors between the exterior doorways, and gives every 2x2 "fishbowl" conference pocket at least one gap per glazed side. Grid intersections carry both crossing panes tied by a chunky mullion column, so every glass run connects through its junctions and openings exist only at the deliberate door gaps. Pockets hold full-size twin-pedestal conference tables (3.2-unit tops, long axis randomized) ringed by chairs correctly rotated to face the table — buildChair's backrest sits at local -z, so rotY 0 faces +z, a convention the legacy boardroom had inverted — with an optional head-of-table seat and occasionally a presentation CRT left mid-meeting, under steady cool fluorescent panels. Sightlines run through layered glass across the whole zone — nowhere to hide, everywhere to be seen.
-
-#### Removed
-
-- **[GEOMETRY] The Ventilation Bulkhead:** Demolished the v0.4.4 ceiling-hung ventilation masses ("AC units") from the Level 0 sprawl — a design mistake in retrospect. The matrix slot lives on as **The Settling Field**: water-rotted fallen ceiling tiles (a dingied clone of the ceiling material, tilted where they lean on each other), scattered paperwork, and occasionally an office chair on its side — all beneath the hole they fell from: an unlit void patch flush under the ceiling plane, ringed by rotted tiles hinged at the rim and swung steeply down like trapdoors (edge-pivoted geometry, 57-83 degrees, collisionless so they brush past the player instead of blocking), with the water-damage stain spreading around it. Nothing above ankle height, everything walkable. The slot consumes the same two main-stream PRNG draws as the bulkhead did — they now seed a local generator for the scatter detail — so the selection cascade and every chunk's main random stream are unchanged.
-
-#### Fixed
-
-- **[GEOMETRY] Shell Liner Exterior Bleed:** Corner cells ran two full-length liner segments whose outer ends terminated exactly coplanar with the building's exterior wall faces — surfacing as grey rust strips bookending every outside corner of the zone in the yellow halls. Since the neighboring cells' liner runs already extend into the corner cell and cover the inside-corner pocket, corner cells now place only a single interior corner post. Rust cladding also wraps the shell through each doorway alcove up to the jambs so the liner never terminates in a raw end face at the mouth.
-
-- **[WORLDGEN] Origin-Adjacent Perimeter Holes:** The spawn-clearing guard skipped all cells within 2 of the world origin in global cell coordinates — but for chunks (-1,0), (0,-1), and (-1,-1) those are perimeter corner cells, so a macro zone rolled there generated with an exposed, doorless corner hole in its wall ring. The guard now applies only to loose backrooms fill; macro zones build every cell. The spawn point itself sits in chunk (0,0), which is never macro, so spawn clearance is unaffected.
-
-#### Changed
-
-- **[ATMOSPHERICS] Shell Volume Registry:** Ripped out the predictive sector detection — the mirrored PRNG replay that re-derived each chunk's sector from seeded rolls inside `updateLights`. It was structurally fragile: exterior wall strips and corners fell inside a zone chunk's coordinate footprint, the coherence-based seed shift could diverge from geometry built at a different sanity level, and the EXIT/CHECKPOINT pool swap silently shifted every sector index for chunks built before the objective phase flip. `buildChunk` now registers each macro zone's interior AABB — an invisible shell exactly matching the walkable interior — and the atmosphere is a pure containment test against volumes as actually built. A position outside the walls is categorically outside every shell; corner false-triggers are impossible by construction.
-
-- **[SYSTEMS] Simplified Door Pre-Arm:** With the shell as ground truth, the blast-door hand-off shrank to entry-only: an approach-gated force that rolls the sector atmosphere out through the parting panels and bridges the two-unit gap between the door plane and the shell edge. Exit purge needs no special case — the shell's inset boundary starts draining the atmosphere ~2 units before the player even reaches the door.
-
-
-## [v0.4.5] - 2026-07-19
-
-_The Sealed Combustion Update_
-
-#### Added
-
-- **[GEOMETRY] Incinerator Blast Doors:** Sealed all four perimeter doorways of the Incinerator sector behind heavy split-panel sliding pocket doors — rusted jamb columns, a reinforced metal header beam, hazard-striped meeting edges, and horizontal reinforcement ribs. The panels retract laterally into the flanking wall mass, permanently killing the long exterior sightlines that previously exposed a fog-less, ember-less interior to distant observers.
-
-- **[SYSTEMS] Proximity Slider Circuit:** Extended the interactive door manifold with a dedicated slider door class. Panels grind open on player approach (~4m radius) with smoothstep-eased mechanical travel and automatically reseal behind the player, complete with pneumatic release cues and terminal clunks routed through the existing somatic-door acoustic channel. The Anomaly slams sliders open at 3.3x player speed, preserving its loud mechanical audio tell. Collision volumes unseal the instant panels part and re-arm only at full closure.
-
-- **[DYNAMIC ILLUMINATION] Exterior Warning Lamp:** Mounted a faulty red beacon fixture above each blast door's exterior face, wired into the sector fixture flicker pool with a live `PointLight`. The lamp is the sector's only atmospheric leak — a stuttering red stain on the yellow wallpaper that warns of the interior without revealing it.
-
-#### Changed
-
-- **[ATMOSPHERICS] Blast-Door Sector Hand-Off:** Zone doors now dictate the atmosphere swap directly instead of waiting on chunk-boundary math. A door opened from the exterior immediately forces its own sector — the red haze starts rolling out through the parting panels before the player crosses the threshold. A door opened from the interior forces the neighboring chunk's sector the moment the panels part, so the purge pre-arms on approach to the exit exactly as the soak does on entry. Boundary hysteresis also tightened from 2.5 to 1.5 units past the door plane as the fallback for door-less transitions, with deliberately asymmetric local bounds (1.5 to 58.5): the chunk's cell footprint spans local -2..62 while the chunk ID flips at 0/64, so the far-side band up to 64 is wall mass plus the exterior strip beyond it — symmetric bounds would let a player hugging the outside of a zone's far wall or corners false-trigger the full interior atmosphere.
-
-- **[ATMOSPHERICS] Approach-Intent Gating:** The hand-off is gated on world-space movement direction (dot > 0.45 toward the door at walking speed), so a player grazing the door's activation radius from outside — or lingering near the boundary after leaving — no longer re-ignites the interior atmosphere. The panels still cycle; the fog stays put.
-
-- **[GEOMETRY] Incinerator Double-Shell Boundary:** The sector's perimeter retains its yellow wallpaper camouflage on the exterior face, but every interior-facing perimeter wall is now lined with a 0.4-unit rusted iron shell. From inside, the furnace room reads as sealed industrial iron; from the surrounding halls, nothing has changed.
-
-- **[ATMOSPHERICS] Asymmetric Sector Transitions:** Rebuilt the fog density, fog color, and exhaust particle lerps around directional rates. Sector atmospheres now soak in at 3-4x the previous speed on entry (the incinerator's red haze hits as the blast doors part), while exit purge rates run 6-10x faster — fog snaps back to base yellow at double the entry rate and the ember cloud decays at 0.20/frame instead of 0.02, eliminating red residue trailing the player down adjacent corridors.
-
-
-## [v0.4.4] - 2026-07-15
-
-_The Subconscious Friction & Mechanical Obstruction Update_
-
-#### Added
-
-- **[GEOMETRY] The Compression Archway:** Injected a structural asset into the procedural generation matrix that instantiates modular overhead concrete beams and narrow supportive framing. The asset drops corridor headroom dynamically, forcing physical boundary alignment and axis-decoupled kinetic collisions.
-
-- **[GEOMETRY] The Ventilation Bulkhead:** Expanded the corridor infrastructure to procedurally drop deep ceiling masses mapped to the native ventilation materials. This mechanical mass is automatically intersected by transverse exposed piping configurations that vary spatial choke-point distribution.
-
-- **[AUDIO] The Industrial Hazard Circuit:** Overhauled the empty acoustic footprint of the Maintenance Shafts sector. Programmed a dynamic low-pass sweep down to 110Hz to mutate white noise assets into a suffocating industrial roar, paired with a rhythmic, phase-modulated 180Hz triangle-wave warning chime running natively on the core runtime clock.
-
-- **[METABOLICS] Linguistic Dark Matter Tracking:** Realized the Subconscious Grey Area mechanics within the active player state. Latent, low-level paranoia (between 20% and 50% threshold limits) is compiled into a hidden stress stock that silently clamps the maximum voltage capacity of kinetic flashlight battery recharging.
-
-
-## [v0.4.3] - 2026-07-15
-*The Unified Manifold & Title-Safe Optical Pass*
-
-#### Added
-
-* **[DYNAMIC ILLUMINATION] Emissive Color Inheritance:** Decoupled the hardcoded warm-white hex value from the active `PointLight` pool. Light sources now dynamically copy the exact `.emissive` color vector generated by their respective sector panel materials at runtime.
-* **[METABOLICS] Coherence Matrix:** Refactored the psychological metadata tracking from "Paranoia" to "Coherence". Traversal tension is now tracked as structural system integrity scaling from 1.0 (absolute stability) down to 0.0 (total system collapse). Injected a legacy getter/setter bridge on the controller to maintain structural interface compatibility with un-refactored system calls.
-
-#### Changed
-
-* **[AUDIO/VISUAL] Hardware-Agnostic Chaos:** Excised frame-dependent `Math.random()` walks inside the illumination sub-system. Failing and faulty fixtures now flicker via intersecting, prime-numbered sine wave modulations bound to systemic running time, guaranteeing framerate-independent analog instability across varying monitor refresh rates.
-* **[METABOLICS] Aerobic Siphoning Rebalance:** Increased the metabolic drain of running while pursued by 20%. Exhaustion depth past 50% now accelerates local coherence decay by 1.5x when navigating complete darkness space. Conversely, resting within safe, fully illuminated sectors now yields a 25% faster stamina recovery rate.
-* **[HUD] Chrono-Spatial Restructuring:** Dropped the diegetic OSD element scale down to `1.0rem` to clear visual clutter across the screen layout. Relocated the timestamp and inventory trackers downward, adding clean vertical spacing to prevent data rows from overlapping. Pushed coordinate text readouts to align with inverted warning thresholds.
-
-#### Optimized
-
-* **[PERFORMANCE] Vertical Volume Cull:** Expanded the multi-point light culling check from a flat 2D bounding grid to a true 3D Euclidean spherical volume check. Fixtures located dramatically above or below the player's active vertical coordinate space are aggressively bypassed.
-* **[PERFORMANCE] UI Garbage Throttling:** Gated string instantiation loops inside the objective tracking thread. Objective templates will no longer allocate heap space or compile string literals on the render frame unless a definitive shift in baseline signal metrics or numerical breaker states is logged.
-* **[PERFORMANCE] Locomotion Vector Compression:** Replaced matrix-heavy `.applyEuler()` coordinate transforms in the movement and head-lean calculators with raw-metal trigonometric operations, reclaiming multi-axis float execution cycles on every frame update.
-
-#### Fixed
-
-* **[WEBGL] Optical Clarity Restoration:** Slashed baseline post-processing chromatic aberration filters by half to eliminate lens muddiness and optimize framing fidelity for data capture assets. Rebalanced pseudo-halation blend weights and widened the vignette footprint to preserve visual architecture clarity during baseline safety states.
-* **[WEBGL] PBR Matte Slab Collapse:** Restored texture mapping integrity to deep sector metal structures. Lowered standard material reflection constants to pull objects out of the direct-light black hole trap, and re-wove structural noise bump mappings to eliminate smooth plastic anomalies.
-* **[GEOMETRY] Objective Ghost Satura:** Patched a severe state leak where global exit switch coordinate pointers remained cached in memory across level ascensions and level reboots. The coordinate registry is now completely purged during generation to prevent systemic objective starvation.
-* **[PHYSICS] Title-Safe Homing Boundary:** Ripped out obsolete layout styles that threw typography out of the physical CRT display borders. Injected strict layout constraints that map the core heads-up display and objective overlays to a unified title-safe boundary line.
-* **[ENTITY] Observer Gating Adjustment:** Crushed high-frequency phantom observer accumulation by tightening generative probability gates down to a strict 2% ceiling.
-
-## [v0.4.2] - 2026-07-15
-*The Somatic Deprivation & Dying Doorbell Update*
-
-#### Added
-- **[MECHANICS] Somatic Eye-Closure:** Implemented a voluntary blind state via `KeyV`. Holding the input triggers a feathered black vignette overlay (`0.98` maximum opacity), crushes player speed by 70%, and provides a massive `-0.15` reduction multiplier to active paranoia accumulation.
-- **[AUDIO] The Dying Doorbell Chime:** Isolated psychological paranoia from the Anomaly's predatory growl. Structural tension now drives a discrete, dissonant triangle-wave synthesizer modulated by a shifting LFO. As paranoia peaks, the pitch and oscillation frequency sag dramatically to simulate a failing analog chime circuit.
-- **[AUDIO] Friction Texturing:** Re-engineered spatial traversal foley. Replaced low-frequency tone modulations with white noise buffers routed through dynamic high-pass filters (`2500Hz -> 1200Hz`), synthesizing a crisp, gritty scrape of clothes and skin against tight partitions.
-
-#### Changed
-- **[AUDIO] Decoupled Shuffle Kinematics:** Decoupled tight crawl foley timing from physical camera locomotion. Traversing bottlenecks or vents now applies a `2.5x` mathematical phase multiplication to the head-bob cycle, doubling the zero-crossing check frequency to produce a rapid, grounded scraping rhythm.
-- **[AUDIO] Claustrophobic Gating:** Closing the player's eyes triggers a severe low-pass brickwall filter across the active audio pipeline, capping global foley frequencies at `80Hz` to induce total sensory isolation.
-
-#### Optimized
-- **[PERFORMANCE] Non-Euclidean Ray-Cull:** Swapped the interaction raycaster loop in the active chunk horizon from Euclidean `.distanceTo()` calculations to non-root `.distanceToSquared()` checks, eliminating the costly square root overhead on every interaction frame.
-
-### [v0.4.1] - 2026-07-13
-*The Furnace & Phantom Update*
-
-#### Added
-- **[ARCHITECTURE] The Incinerator:** A massive sensory deprivation tank built of fire and rusted iron. Features blinding thermal panels, choking volumetric ash (0.95 opacity), and a dead acoustic topology to entirely mask the Anomaly's approach.
-- **[ENTITY] The Lost:** Non-hostile, shadowy hallucinations (`0x010101` unlit material) that spawn at the edge of the render distance. They watch the player but dissolve into ash when approached or illuminated, spiking paranoia with a 20% chance to drop Almond Water.
-- **[AUDIO] Voices of the Void:** "The Lost" now emit procedurally synthesized deathrattles upon dissolving—either a high-passed breathy whisper or a terrifying, low-passed guttural square-wave laugh.
-- **[AUDIO] Psychological Tinnitus:** Wired a 4500Hz standalone sine wave into the master gain that manifests physically when exhaustion and paranoia cross critical thresholds.
-
-#### Changed
-- **[MECHANICS] Adrenaline Dump:** Exhaustion no longer strictly caps locomotion. When actively chased, players can sprint beyond their physical limits by burning sanity (paranoia) to fuel the burst.
-- **[MECHANICS] Sanity Anchoring & Outflow:** Standing in absolute light now actively heals paranoia at a deliberate, throttled pace. Tension also naturally dissipates in safe zones, accelerating exponentially if the player stands completely still.
-- **[MECHANICS] The False Threshold:** The procedural generator will now actively gaslight the player. At >80% paranoia, the engine may spawn counterfeit exit switches with a sickly amber glow that provide zero physical collision against the Anomaly.
-- **[MECHANICS] Permeable Safety:** Stripped the absolute `isEntityBlocker` flag from Poolroom water boundaries. The Anomaly now has a 20% chance to ignore the water and wade straight through, shattering perceived safe zones.
-- **[WEBGL] Cubic Terror Curve:** Rewrote the fragment shader's distortion logic. Chromatic aberration and screen tearing now scale on an exponential cubic curve (`pow(paranoia, 3.0)`), creating a slow creep of subliminal tension that violently snaps at 90%.
-
-#### Optimized
-- **[PERFORMANCE] Thermodynamic Shadow Cull:** Downgraded the renderer from `PCFSoftShadowMap` to standard `PCFShadowMap`. This reclaims massive GPU overhead across multi-point-light sectors while naturally complementing the analog, jagged VHS aesthetic.
-- **[PERFORMANCE] Shader Ephemeralization:** Excised the expensive vertical blur pass in the post-processing shader. Reduced texture fetches from 5 to 3 per pixel by calculating pseudo-halation from existing lateral chromatic offset channels.
-
-#### Fixed
-- **[SYSTEM] Metabolic Slate Leak:** Fixed a critical state-leak where somatic trauma (stamina, paranoia, exhaustion) persisted across entity consumption and void falls. The engine now forcibly flushes and zeroes out all metabolic toxicity upon respawn.
-- **[PHYSICS] Spatial Hash Integer Collapse:** Rewrote the `SpatialHashGrid` mapping keys. Replaced the 32-bit signed bitwise integers with string composites (`${x},${z}`), permanently eradicating spatial folding and phantom collisions in negative coordinate space.
-
-### [v0.4.0] - 2026-07-13
-*The Psychological Threshold Update*
-
-#### Changed
-- **[MECHANICS] Flashlight Paranoia Cap:** The flashlight no longer acts as a metabolic heat sink that actively heals paranoia. It now functions strictly as a psychological shield, throttling the accumulation of tension but never reversing it unless the player finds absolute, dark-free safety.
-- **[WEBGL] Sensorial Gating:** Interpolated the paranoia threshold. Visual FOV distortion, phantom auditory footsteps, and entity proximity hallucinations now mathematically gate themselves, remaining completely dormant until the player's psyche fractures past the 50% threshold.
-- **[AUDIO] Auditory Tension Floor:** Pushed the ambient tension noise floor (sub-rumble and atrium static) deeper into the DSP matrix, guaranteeing pure silence during the early stages of a run before structural tension manifests.
-- **[ENVIRONMENT] Claustrophobic Particulates:** Dynamically scaled the environmental dust particulate system. The volumetric `dustCloud` now spikes in both opacity (to 0.35) and particle size (to 0.08) when the player is physically crawling, simulating the choking atmosphere of rusted air ducts.
-
-### [v0.3.9] - 2026-07-12
-*The "Sector Stabilization" Update*
-
-#### Added
-- **[MECHANICS] The Toll of Hiding:** Crouching now vastly accelerates stamina recovery, but introduces a severe risk/reward loop: hiding in the dark rapidly spikes the player's paranoia.
-- **[MECHANICS] Sector Stabilization Phase:** Introduced a macro-objective loop. Players must explore the labyrinth to locate and engage three highly rare Dimensional Switches to restore power and reveal the exit.
-- **[MECHANICS] Diegetic Proximity Radar:** Weaponized the UI to serve as a triangulation tool for objectives. Displays distance to the nearest target, but scrambles (`ERR!_m`) under intense Anomaly electromagnetic pressure.
-- **[ARCHITECTURE] The Exit Threshold:** A heavily fortified extraction bunker that only manifests in the generation matrix after all sector breakers are thrown, triggering a massive somatic thud and facilitating level descent.
-- **[ARCHITECTURE] Safe Rooms (The Outpost):** Introduced a 1% chance for a fully enclosed, anomaly-shielded refuge featuring clean tile, a cot, guaranteed Almond Water, and an `isEntityBlocker` barrier that permits player entry while barring the entity.
-- **[ARCHITECTURE] The Furniture Anomaly:** Added a rare procedural chunk featuring a chaotic, physics-defying mountain of chairs and tables hiding a battery.
-- **[ARCHITECTURE] L-Shaped Vents:** Procedurally generated floor-level vents now have a 60% chance to construct complex 1x1 corner crawlspaces, properly connecting adjacent faces of a wall block instead of dead-ending.
-
-#### Changed
-- **[MECHANICS] Tactical Flashlight:** The flashlight is now a reliable, unyielding weapon. Removed Anomaly-induced flickering and completely decoupled the player's paranoia metric from battery drain.
-- **[MECHANICS] Somatic Doors:** Decoupled doors from proximity sensors. They now require direct, intentional somatic interaction and dynamically restrict their swing arc to ~81.8 degrees to prevent clipping into the door jamb. Auto-close springs engage if the player retreats further than 10 meters.
-- **[ARCHITECTURE] Blueprint Density Rebalance:** Slashed featureless wall generation thresholds from 30% to 10% to double the spawn rate of complex structural tunnels, choke points, and interactive Artisan doors.
-- **[ARCHITECTURE] Euclidean Quarantine:** Dimensional Switches (now centralized metal monoliths) are limited to a razor-thin 0.5% spawn probability and are governed by a global spatial array enforcing a strict 150-meter isolation radius to prevent clustering.
-
-#### Optimized
-- **[PERFORMANCE] Spatial Hashing:** Ripped out standard `Set` objects in the spatial grid and replaced them with cache-friendly contiguous Arrays utilizing O(1) swap-and-pop removal, drastically accelerating collision lookups.
-- **[PERFORMANCE] Spatial Bounds Fast-Fail:** Injected a fast vertical bounds check in the player collision loop to bypass expensive `intersectsBox` logic for overhead and underfoot geometry.
-- **[PERFORMANCE] Adaptive Lumen Culling:** Adjusted the lighting subsystem to dynamically scale its processing horizon based on device capability, aggressively culling distant lights on constrained hardware.
-
-#### Fixed
-- **[WEBGL] Door UV Mapping:** Re-engineered the procedural door material into a Multi-Material Array, providing pristine wood edges and mirroring the back face to prevent doorknob texture inversion and edge-stretching ghost artifacts.
-- **[WEBGL] Macro-Sector UV Stretching:** Re-routed the `THE MAINTENANCE SHAFTS` foundation material from the mapped 1x1 vent texture to the pre-tiled (64x32 repeat) server floor texture to eliminate catastrophic visual stretching.
-- **[WEBGL] Paranoia Tearing Shader:** Hooked the paranoia metric directly into the chromatic aberration shader, causing the player's vision to physically tear during high panic states.
-- **[UI] Render Area Anchoring:** Relocated the objective HUD from the global document body directly into the physical `#screen-wrapper` so it scales and bounds dynamically with the CRT viewport.
-- **[SYSTEM] Event Router Unified:** Excised broken, cascading interaction loops and successfully unified the `somatic-interact` event router to cleanly handle original blackouts, objective triggers, and spatial interactions without syntax faults.
-
-### [v0.3.8] - 2026-07-12
-
-#### Added
-
-- **[ARCHITECTURE] Autonomous Perimeter Protocol:** Macro-sectors now deterministically calculate `inDir` and `outDir` from their spatial hashes to build absolute 16x16 walled enclosures with exactly two viable exit/entry points, ensuring true containment.
-- **[GEOMETRY] Continuous Spatial Extrusion:** Vents, crevices, and crawlspaces no longer spawn as isolated tiles. They generate as cohesive, extruded linear bursts spanning multiple grid cells, complete with end-capping grates to seal the burst boundaries.
-- **[MECHANICS] The Topological Node (Checkpoints):** Promoted choke points from random clutter to a dedicated macro-sector (`THE CHECKPOINT`). Generates a solid 16x16 block of rock intersected by a singular hallway containing exactly one mandatory, impassable traversal valve.
-
-#### Changed
-
-- **[DYNAMICS] Biome Density & Atmospheric Sync:** Slashed the macro-structure rarity threshold from `0.90` to `0.70`. Biomes now occupy 30% of the infinite generation matrix, with dynamic volumetric fog transitions mapped perfectly to the new probability curves.
-- **[MECHANICS] Dynamic Door Pull:** Excised static hinge constraints. Doors now actively read the coordinate vector of the interacting entity (Player or Anomaly) and calculate an inward rotational arc to swing into pre-cleared physical space, mathematically eliminating drywall clipping.
-- **[MECHANICS] Paranoia & The Lucidity Mechanic:** Paranoia is no longer just visual flair; it operates as a heavy physiological penalty, directly choking stamina recovery multipliers. Players must navigate to fully lit zones to actively restore shattered `maxStamina`.
-- **[WEBGL] Exhaustion Halation:** The post-processing fragment shader's chromatic aberration now mathematically pulses in sync with the player's simulated heart rate when critical exhaustion is reached.
-
-#### Optimized
-
-- **[PERFORMANCE] Spatial Door Culling:** `Environment.js` now aggressively culls coordinate matrix calculations for distant doors. If the player's distance exceeds `400.0` units, the inverse kinematics engine bypasses the logic to conserve active compute.
-- **[PERFORMANCE] Syntactic Purge:** Eradicated the toxic `if/else if` mountain in `AcousticEngine`'s somatic spawner, replacing it with a clean, low-friction object-mapping dictionary.
-- **[ARCHITECTURE] Trim Ephemeralization:** Removed heavy industrial rusted pipes from drywall thresholds across all choke points, replacing them with clean architectural wood tracking to preserve aesthetic dignity.
-
-#### Fixed
-
-- **[SYSTEM] Lexical Scope Leak:** Fixed a fatal `ReferenceError: nx is not defined` crash in the procedural maze generator by properly anchoring `nx` and `nz` coordinate derivations within the `for` loop's block scope.
-- **[GEOMETRY] Dimensional Inversion Collision:** Repaired the Checkpoint doorway generator that translated the hinge correctly but failed to swap the width/depth values on the Z-axis, preventing 1.4-meter doors from violently jamming into 0.1-meter gaps.
-
-### [v0.3.7] - 2026-07-12
-
-#### Added
-
-- **[MECHANICS] Adrenal Burnout & Co-regulation:** Sprinting under extreme paranoia now permanently degrades `maxStamina`. Recovery rates have been mathematically slashed; players must actively seek well-lit, safe zones to heal.
-- **[ARCHITECTURE] Somatic Input Manifold:** Completely decoupled DOM event listeners and input state from the `PlayerController` physics loop, routing them through a dedicated `SomaticInput.js` peripheral nervous system.
-- **[MECHANICS] The Sanctuary:** Deployed an architectural oasis utilizing a strict 50/50 generative token (`claimOasis`). Spawns a dedicated 3x3 tile-floored, wood-paneled alcove featuring guaranteed resources and a pristine, non-flickering golden light.
-
-#### Changed
-
-- **[WEBGL] Analog Phosphor & Optical Decay:** Upgraded the CRT shader to feature true phosphor halation (warm lights bloom into darks), a feathered `smoothstep` bezel, and radial chromatic aberration. Analog noise now dynamically thickens in response to `darknessPressure`.
-- **[AUDIO] Polyphonic Voice Spawner:** Re-engineered `AcousticEngine` somatic events into a unified, ephemeral synthesizer. Footsteps and doors now spawn self-contained, auto-garbage-collecting wave topologies, eliminating ADSR envelope clipping.
-- **[AUDIO] The Blackout Throb:** Wired the `isBlackout` macro-state directly into the acoustic telemetry. When the breaker flips, the 60Hz ambient room hum physically decays into a 25Hz psychoacoustic undulation and the master gain breathes.
-- **[GEOMETRY] Industrial Prefabs:** Replaced raw geometric floor loot with compound `THREE.Group` prefabs (vintage glass Almond Water, 6V Lantern Batteries). Snapped their origins flawlessly to the mathematical surface of the Sanctuary table (`y=0.825`).
-- **[ENTITY] Optical Physics:** The Anomaly now requires true Line of Sight (LOS). Integrated a dedicated `_sightRaycaster` against the `spatialGrid` to eradicate wall-hacking perception and prevent flashlight-freezing through solid geometry.
-
-#### Optimized
-
-- **[PERFORMANCE] Algorithmic Photon Culling:** Amputated the catastrophic $O(N \log N)$ `Array.sort()` in the lighting loop. Implemented a bounded O(N) insertion loop against a pre-allocated `_activeFixtures` memory block to permanently starve the Garbage Collector.
-- **[PERFORMANCE] Structural Time Budget:** Defused the recursive stack bomb in the chunk builder. Replaced `setTimeout(0)` with a dynamic 8ms thermal boundary and `requestAnimationFrame` yielding, eliminating 64ms of artificial frame-pacing lag.
-- **[ARCHITECTURE] Factory Ephemeralization:** Sliced the monolithic 400-line `ProceduralTextureFactory` into domain-specific surface generators and consolidated Canvas DOM instantiations to prevent severe initialization memory spikes.
-
-#### Fixed
-
-- **[PHYSICS] Kinetic Gating:** Interactive doors and grates now calculate mathematical resting thresholds. When rotations resolve, the engine snaps the matrix and completely shuts off the kinetic calculation loop.
-- **[AUDIO] Frequency Tearing:** Fixed the rapid-fire footstep glitch when stamina depletes. Excised `time * frequency` multiplication and integrated a continuous `headBobPhase` delta to preserve geometric wave continuity.
-- **[SYSTEM] Architectural Telemetry Unpacking:** Fixed fatal `ReferenceError` crashes by properly destructuring `isBlackout` for the Acoustic Engine and `stagingMeshes` for the chunk generator payloads.
-
-
-## [v0.3.6] - 2026-07-11
-
-### Added
-- **[MECHANICS] The Oasis & Tactical Sanctuaries:** Added a rare (3%) high-yield room generating guaranteed almond water and batteries to break visual monotony[cite: 13].
-- **[MECHANICS] The Deep Breath:** Stamina now regenerates 2.5x faster when the player stands perfectly still in well-lit, low-paranoia areas[cite: 13].
-- **[MECHANICS] Adrenaline Overdrive:** Exhausting aerobic stamina while being pursued by the Anomaly now mathematically siphons flashlight battery voltage to sustain sprint speed, delaying the lethargic walk state until complete electromagnetic failure[cite: 13].
-- **[AUDIO] Distinct Acoustic Topologies:** Synthesized custom DSP envelopes for metallic vent interactions, sharp mechanical breaker box clicks, and synthetic item acquisition chimes, decoupling them from the monolithic heavy door slam[cite: 13].
-- **[ENVIRONMENT] Data Embers:** Injected a secondary, localized particle system for the Server Farm. Cyan, additive-blended particulate dynamically swells into existence and counter-rotates against standard dust motes to simulate super-heated air exhausted from the cooling fans[cite: 13].
-
-### Changed
-- **[WEBGL] Authentic CRT Barrel Distortion:** Warped the post-processing UV coordinates natively in the fragment shader to map a mathematically precise geodesic CRT curve, complete with hard boundary clipping to swallow out-of-bounds coordinates into the void[cite: 13].
-- **[WEBGL] Exponential Paranoia Shader:** Shattered linear chromatic aberration. RGB channel separation now scales exponentially with anomaly pressure and exhaustion. Injected a luma-dependent halation pass to simulate failing phosphor decay, and coupled scanline opacity directly to the player's physical stamina[cite: 13].
-- **[TEXTURES] True Ceiling Tile Topology:** Rewrote the procedural ceiling drop-tile generation to explicitly draw a 2x2 grid on a 512x512 canvas, halving the geometric scale and protecting against systemic stretching errors. Added acoustical dot detailing for material honesty[cite: 13].
-- **[TEXTURES] Carpet Fidelity:** Eradicated WebGL linear interpolation blur on the procedural carpet canvas by forcing a strict `NearestFilter` magnification[cite: 13].
-- **[TEXTURES] Anisotropic Push:** Crushed grazing-angle aliasing by pushing global `anisotropy` from 4 to 16 across the entire PBR procedural pipeline[cite: 13].
-- **[TEXTURES] Decoupled Server Foundation:** Severed the Server Farm floor from the 1x1 wall vent material. Cloned a dedicated instance with a 64x32 UV repeat to yield mathematically crisp 1x2 meter industrial floor plates across the macro-structure[cite: 13].
-
-### Fixed
-- **[UI] Terminal Viewport Expansion:** Cured the CSS flexbox collapse and 1600px artificial width ceiling in the execution terminal. The interface now fluidly stretches to absolute viewport edges[cite: 13].
-- **[GEOMETRY] The 27% Oasis Anomaly:** Restored rarity equilibrium by inverting the structural probability floor. The generic wall mesh now properly catches the mathematical delta (at `prob: 0.03`), trapping the Oasis strictly at the `0.00` absolute floor for a true 3% yield[cite: 13].
-- **[SYSTEM] Dynamic Cell Binding:** Excised the hardcoded magic number `4` from chunk boundary calculations, binding the spatial grid strictly to the dynamic `cellSize` variable to preserve tensegrity during scale mutations[cite: 13].
-- **[AUDIO] Event Re-Tethering:** Fixed a syntax collision that dropped the battery an
-
-## [v0.3.5] - 2026-07-11
-
-### Added
-- **[CONTROLS] Dynamic Virtual Joystick:** Engineered a tactile visual joystick overlay for the mobile left-touch zone. The UI elements dynamically anchor to the initial touch coordinates and clamp to a 50px visual radius, heavily grounding the player's somatic feedback during traversal.
-
-### Changed
-- **[PERFORMANCE] Resolution Baseline:** Shifted the systemic default internal resolution from 100% (Native) down to 50% (Retro / Performance) deep within the `RenderEngine` constructor. This protects baseline hardware thresholds and organically enforces the grimy VHS aesthetic on a fresh boot.
-
-### Fixed
-- **[WEBGL] Mobile Shader Panic (The Yellow Fog):** Averted a fatal mobile GPU texture uniform limit crash. Injected a `userAgent` hardware check to dynamically throttle `maxActiveLights` (40 -> 12) and `maxShadowLights` (10 -> 2) strictly on mobile devices. This prevents shadow-map buffer overflows that stripped the geometry and trapped players in an infinite fog void.
-- **[UI] Terminal Viewport Lock:** Shattered the absolute vertical lock in `terminal.html` by shifting `overflow: hidden` to `overflow-x: hidden` and relaxing `h-screen` to `min-h-screen`. This rescues the execution footer and Fullscreen UI from the mobile layout abyss.
-
-## [v0.3.4] - 2026-07-11
-
-### Added
-- **[MECHANICS] Battery Economy:** Deployed procedural battery cylinder collectibles (max 2 per chunk). Collecting one restores 40% flashlight voltage to counter electromagnetic drain.
-- **[MECHANICS] Almond Water:** Deployed procedural almond water canisters (max 1 per chunk). Grants 15 seconds of infinite stamina to aggressively outrun entities.
-
-### Changed
-- **[GEOMETRY] Architectural Pruning:** Excised the misplaced corporate office partitions (desks, fabric half-walls) and floating rust-pipe concrete pillars from the generation matrix to maximize authentic liminal emptiness.
-- **[GEOMETRY] The Claustrophobic Dogleg:** Transformed trivial 0.5-unit wall gaps into absolute squeeze bottlenecks and blind L-shaped barricades to force kinetic friction during traversal.
-- **[MECHANICS] Flashlight Paranoia:** The Anomaly now dynamically drains the player's flashlight battery based on physical proximity (`35.0 + (150.0 / dist)`), and its geometric core jitters violently as voltage drops.
-- **[MECHANICS] Breaker Box Topology:** Overhauled Surge Breakers to toggle chunk-wide blackouts. Enforced a 3-per-chunk spawn limit and a 16-unit spatial exclusion zone to distribute them organically across the grid.
-
-### Optimized
-- **[PERFORMANCE] O(1) Photon Culling:** Ripped out the massive O(N) global array iteration inside the Anomaly's locomotion solver, binding the entity's light-shattering logic strictly to the heavily-culled `localFixtures` cache.
-
-### Fixed
-- **[WEBGL] Breaker Restorations:** Fixed the illumination restoration cascade to properly re-ignite authentic WebGL point lights instead of locking them in a permanent, flickering brownout.
-- **[GEOMETRY] Z-Fighting Isolation:** Pushed the breaker door geometry out by a microscopic `0.002` units (`z = 0.102`) to eliminate depth-buffer tearing against the rusted backplate.
-
-## [v0.3.3] - 2026-07-11
-
-### Added
-- **[MECHANICS] The Lethargy Curve:** Inverted the exhaustion frequency math. High stamina depletion now mathematically stretches the head-bob wavelength and increases structural amplitude, accurately simulating a heavy, dragging footprint instead of a caffeinated jitter.
-- **[MECHANICS] Velocity Decay Gradient:** Coupled locomotion multipliers directly to the exhaustion stock. Sprinting now seamlessly decays into a lethargic stumble as stamina drains to absolute zero, eradicating rigid, binary speed states.
-
-### Changed
-- **[TEXTURES] True-Aspect Procedural Vents:** Vaporized the distorted `256x256` stretched UV map. Rewrote the procedural canvas generation to a native `512x256` resolution, creating a clean, single-panel array with 14 thick, structurally grounded slats to eliminate hardware moiré.
-
-### Fixed
-- **[PHYSICS] Decoupled Kinematic Vectors:** Isolated the collision impact scalar by axis. Grazing a wall parallel to the movement vector now allows a seamless, high-speed corner slide without violently absorbing perpendicular momentum and pitching the camera.
-- **[GEOMETRY] Z-Fighting Isolation:** Physically isolated the vent louver geometry by injecting a precise `0.06` unit somatic offset, pulling the procedural mesh completely clear of the host wall's dynamic bump-map depth.
-- **[GEOMETRY] Geodesic Duct Sealing:** Mapped the missing lateral spatial volumes for the procedural HVAC tunnel variant, mathematically sealing the void and preventing the infinite skybox from bleeding through the architecture.
-- **[GEOMETRY] Interactive Grate Clearance:** Shrunk the interactive floor grate width from `1.2` to `1.16` to provide mathematical mechanical clearance during hinge rotation, preventing the mesh corners from clipping against the structural void.
-
-## [v0.3.2] - 2026-07-10
-
-### Added
-
-- **[AUDIO] The Somatic Heartbeat:** Wired the player's exhaustion telemetry directly into the acoustic topology. The sub-rumble frequency and kinetic LFO now dynamically spike to simulate a pounding heartbeat when stamina is depleted.
-- **[ENVIRONMENT] The Chasm Biome Acoustics:** Injected a dedicated acoustic profile and telemetry hook for the void. Stepping into the Chasm now physically drops the volumetric fog to reveal the drop, and alters the DSP to simulate deep, hollow emptiness (high noise floor, 30Hz rumble).
-
-### Changed
-
-- **[MECHANICS] True Stealth Multiplication:** Replaced the flat integer stealth modifiers with a compounding `stealthMultiplier`. Crouching in the dark with the flashlight off now geometrically collapses the Anomaly's perception threshold.
-- **[MECHANICS] Psychological Darkness vs Physical Exhaustion:** Decoupled ambient lighting from the metabolic stamina loop. Standing in pitch-black darkness no longer burns aerobic stamina, but instead applies severe claustrophobic pressure to the camera's FOV.
-- **[WEBGL] Peripheral Desaturation:** The post-processing shader now mathematically responds to environmental darkness, shrinking the safe vignette radius and bleeding color from the periphery as paranoia stacks.
-- **[MECHANICS] Flashlight Psychological Mitigation:** The flashlight beam now acts as a psychological anchor. Illuminating the darkness actively neutralizes the claustrophobic FOV constraints and restores systemic equilibrium based on active battery voltage.
-
-### Optimized
-
-- **[ENVIRONMENT] O(1) Photon Culling:** Excoriated the heavy `forEach` iteration and `Math.sqrt()` calls from the active lighting loop. Implemented distance-squared bounding rejection to stabilize the volumetric light pressure without choking the CPU.
-
-### Fixed
-
-- **[WEBGL] The Retinal Inversion Anomaly:** Intercepted the unbounded darkness summation that was mathematically collapsing the projection matrix. Applied an asymptotic curve (`1.0 - Math.exp`) to normalize psychological pressure and injected a hard geometric floor (`max(0.02)`) into the vignette shader.
-- **[GEOMETRY] Directional Grate Hinges:** Stamped spatial orientation metadata (`blocksX`) onto procedural vent covers at birth. Destroyed grates now read their origin axis and apply torque to the correct local hinge, cleanly snapping to the floor instead of balancing on their sides.
-- **[AUDIO] Zero-Crossing Temporal Desync:** Corrected the somatic step trigger math by perfectly isolating the exact elapsed `timerDelta` variable, preventing phase-shifting false positives when exhaustion alters the breath frequency.
-- **[AUDIO] Envelope Collision Tearing:** Instructed the `stepGain` DSP node to explicitly execute `cancelScheduledValues()` before applying new impact envelopes, eliminating popping audio artifacts during rapid, exhausted footsteps.
-
-# [v0.3.1] - 2026-07-10
-
-### Added
-- [ARCHITECTURE] Entity Autonomy: Decoupled the predatory hazard from the `Environment` monolith into a dedicated `Anomaly.js` class, permanently isolating its traversal, rendering, and lifecycle loops.
-
-### Changed
-- [TEXTURES] True Planar UV Mapping: Refactored the `buildWall` geometry factory to accept a `yOffset` parameter. Mathematically clamped horizontal top/bottom face coordinates to the `[0.2, 0.8]` safe zone, completely obliterating the dark phantom baseboards on suspended architectural structures.
-- [GEOMETRY] The Seamless Cutout: Purged all standalone concrete (`structMat`) barriers encapsulating HVAC ducts and crawlspaces. Structures are now painted with `sharedWallMat` and utilize a localized, invisible topological forcefield (`isInvisibleBlocker`) to natively restrict entity pathfinding without generating brutalist tumors.
-- [MECHANICS] Somatic Heaving: Slowed the camera bob frequency and increased the vertical amplitude when the stamina pool is depleted. The physics engine now physically simulates a heavy, labored bodily sag rather than a hyperactive caffeine jitter.
-- [ENTITY] The Scent Gradient: Extracted the Anomaly's spatial backtrack logic from the local perception block. The entity now continuously tracks a mathematical scent gradient, preventing topological paralysis when wandering into dead-ends outside the player's radius.
-
-### Fixed
-- [SYSTEM] Namespace Lexical Drop: Fixed a fatal `ReferenceError: Mesh is not defined` engine crash during procedural generation by restoring the explicit `THREE.` namespace prefix to the `buildWall` factory return statement.
-
-## [v0.3.0] - 2026-07-10
-
-### Changed
-- [MECHANICS] Posture-Pinning: Softened the volumetric ceiling scan thresholds to prevent physics engine frame-rejection when transitioning into crawl-spaces.
-- [SYSTEM] Annihilation Protocol: Migrated from legacy mesh-removal to robust `parent.remove()` implementation for cross-version compatibility.
-
-### Fixed
-- [RUNTIME] Fixed `TypeError: b.meshRef.removeFromParent is not a function` during interactive grate destruction.
-- [PHYSICS] Prevented "crouch-locking" where the player would snap to stand or crouch while the volumetric scanner was in flux between two chunk frames.
-
-# Level 0 Engine Changelog
-
-## [v0.2.9] - 2026-07-10
-
-### Added
-- [ARCHITECTURE] The Chasm: Amputated the monolithic infinite floor plane. The engine now dynamically omits foundational geometry to create massive, bottomless voids that swallow the volumetric fog.
-- [MECHANICS] Kinematic Gravity: Taught the player controller to recognize void sectors. Stepping off the manifold now triggers a terminal velocity plunge and an autonomic engine rebuild.
-
-### Changed
-- [WEBGL] Subliminal VHS Phase: Decoupled the VCR phase tracking band from the stamina multiplier. Severely throttled the scrolling speed and luminance to act as a peripheral, whispering phantom rather than an optical strobe.
-- [TEXTURES] Restored the procedural carpet and ceiling tile UV repeat mapping (scaled to `16x16`) to eradicate the severe mipmap smudging caused during chunk localization.
-- [TEXTURES] Calibrated PBR metalness and roughness on Server Farm and Maintenance HVAC materials to accurately reflect localized flashlight specular highlights.
-
-### Fixed
-- [RENDERER] Integer Viewport Anchoring: Eradicated the persistent center-screen "double thick" interlacing tear (as verified in backrooms_asset_1783713675926.png). Obliterated CSS fractional pixel translation (`translate(-50%, -50%)`) and replaced it with absolute, mathematically floored integer offsets.
-- [GEOMETRY] The Mass Cascade: Severed a localized `for`-loop indentation shadow that caused the engine to simultaneously instantiate 16 overlapping server racks and light fixtures in the exact same spatial coordinates, destroying the Z-buffer and starving the photon pool.
-
-## [v0.2.8] - 2026-07-10
-
-### Added
-- [MECHANICS] The Surge Breaker: Players can now trigger a localized illumination cascade failure via interactive Breaker Boxes (bound to 'E'). Plunges the local sector into total darkness before triggering a permanent, flickering reboot cascade.
-- [MECHANICS] Adrenaline Economy: Stamina burn and recovery rates are now dynamically coupled to the active pursuit state. Casual exploration is metabolically efficient, while fleeing in terror burns oxygen twice as fast.
-- [MECHANICS] Somatic Collision Haptics: High-speed kinematic impacts against structural geometry now properly bleed momentum, violently jolt the camera, and trigger somatic foley events.
-- [UX] Somatic Targeting Reticle: Added a CSS mix-blend crosshair overlay and replaced strict mathematical raycasting with a forgiving spatial dot-product (~40-degree cone) to accommodate human motor controls in the dark.
-- [GEOMETRY] Articulated Breaker Box: Split the breaker mesh into a dual-component `THREE.Group` with a zero-cost mathematical hinge. Pressing 'E' now violently snaps the panel open 120 degrees instead of relying on a flat material swap.
-- [TEXTURES] The Obsidian Void: Forged a new metallic, procedurally bump-mapped PBR skin for the Anomaly, discarding the flat black unlit mesh.
-
-### Changed
-- [MECHANICS] Dynamic Perception Threshold: The Anomaly's detection radius now physically expands and contracts based on the player's stance (crouching/running), flashlight state, and exhaustion (heavy breathing).
-- [MECHANICS] Exhaustion-Coupled Pursuit: The Anomaly mathematically feeds on panic. Pursuit speed now scales inversely with the player's exhaustion level.
-- [MECHANICS] Adrenaline Threshold Decoupling: Separated the Entity's physical detection radius from the Player's psychological panic state. Stamina burn rates no longer spike until the Anomaly physically crosses the 15-unit acoustic pressure boundary.
-- [WEBGL] The Void Coupling: Severed ambient light from static parameters. The HemisphereLight, atmospheric fog, and background hex colors are now directly crushed by local `darknessPressure`.
-- [WEBGL] Elevated Darkness Pressure: Hoisted the topological darkness math out of the restricted hardware lighting loop. Shattered "fake" volumetric decals now accurately generate massive structural weight, allowing the environment to reach true pitch-black (`0x000000`) fog states.
-- [WEBGL] Hardware Target Hardening: Decoupled the WebGL renderer from hardware Device Pixel Ratios (DPR) to prevent hidden mobile rendering lag, and applied `NearestFilter` to the RenderTarget for authentic retro downscaling.
-
-### Optimized
-- [ENVIRONMENT] O(1) Spatial Hash Purge: Sealed a terminal memory leak in chunk generation by explicitly clearing the `chunkMap` and truncating the `queryCache` array via index pointers instead of `Array.push()` in the hot loop.
-- [TEXTURES] Shader Loop Collapse: Merged the shadow and highlight passes for the procedural woodgrain texture into a single 250-iteration loop utilizing native 2D Canvas shadow mapping.
-- [RENDERER] GLSL Matrix Unification: Collapsed the post-processing fragment shader, deleting the expensive conditional 3-sample exhaustion blur and piping the fatigue math directly into the chromatic aberration distortion vector.
-
-### Fixed
-- [GEOMETRY] Z-Plane Friction: Thickened the Breaker Box geometry and offset the Z-axis spawn to completely clear the pillar's front face, eliminating depth buffer tearing.
-- [WEBGL] Material Pointer Orphans: Repaired the lighting cascade failure where `InstancedMesh` materials froze when overwritten by a global material. Illumination deaths now accurately manipulate the existing instanced material pointers.
-- [ENVIRONMENT] Interactive Memory Leak: Flushed the new `interactables` array during the chunk culling loop to prevent invisible Breaker Boxes from silently accumulating in the void.
-- [ENVIRONMENT] Phantom Illumination: Forced the 85% "fake" ambient light decals into the primary `fixtureData` array (tagged as `isFake` to protect hardware limits), allowing the Surge Breaker to locate and systematically shatter them.
-- [ENVIRONMENT] Asynchronous GC Drops: Hard-bound the illumination cascade's `isDead` state to the synchronous thread, preventing aggressive Garbage Collection from swallowing the timeout closures before bulbs could pop.
-- [ENVIRONMENT] Lexical Indentation: Purged an orphaned closing bracket from the interaction listener that structurally shattered the `setup()` method's lexical scope.
-- [RENDERER] GLSL Scope Collision: Resolved a fatal GPU compiler panic (`WebGL: INVALID_OPERATION`) caused by variable shadowing (`float pulse`) during the fragment shader unification.
-- [PHYSICS] Kinetic Feedback Loop: Implemented impact hysteresis (`wasColliding`) and a mathematical cervical clamp to prevent the engine from choking the Web Audio thread and snapping the camera neck when players infinitely slide against walls.
-
-## [v0.2.7] - 2026-07-09
-
-### Added
-- [MECHANICS] The Liminal Breach (Fast Travel): Transformed dead-end stairs into a core progression loop. Un-capped the kinematic Y-axis when standing on rare, tagged staircases (15% spawn rate), allowing players to phase through the ceiling and mathematically warp thousands of units across the grid without mutating the quantum seed.
-- [MECHANICS] Ultraviolet Breadcrumbs: Players can now press 'T' to spray a glowing, high-visibility UV paint decal on walls to map the labyrinth. Managed via a strict, zero-leak 50-decal Object Pool and a dynamic surface-normal raycaster.
-- [GEOMETRY] The Cages: Replaced the Poolrooms with a brutalist maze of procedural chain-link fencing. Fences utilize Canvas-drawn diamond wireframes and WebGL `alphaTest` to create true, see-through geometry that blocks physical entities but allows line-of-sight and flashlight penetration.
-
-### Changed
-- [AUDIO] Articulated Foley Envelopes: Re-engineered the DSP footstep synthesizer to obey surface-specific ADSR timings (Attack/Decay). Footsteps dynamically shift between `sine` and `triangle` wave oscillators, allowing porcelain tiles to sharply "click" while carpet produces a muffled "thud".
-- [TEXTURES] Lifeless Acrylic: Calibrated `baseBrokenLightMat` to prevent pure-black light fixtures. Dead ballasts now hold a cold, milky gray base color (`0x8c9296`) with a static emissive floor to catch the ambient photon bounce.
-
-### Optimized
-- [ENVIRONMENT] Zero-Allocation Entity Tracking: Pre-allocated tracking vectors (`_entDir`, `_entToPlayer`, `_entLookDir`) in the Anomaly's `updateEntity` matrix. This eliminates 180 discarded vector instantiations per second, permanently starving the Garbage Collector of pursuit thrashing.
-- [PHYSICS] Kinematic Normalization Clamp: Applied a zero-allocation mathematical magnitude clamp to mobile touch-move inputs (`intentX`, `intentZ`). This strictly enforces terminal velocity and prevents players from moving 41% faster when sliding the virtual joystick diagonally.
-
-### Fixed
-- [ENVIRONMENT] The Audio/Visual Schism: Ripped out the desynced trigonometric PRNG in the `updateLights` telemetry loop and replaced it with the exact bitwise Linear Congruential Generator (LCG) used in `buildChunk`. Audio profiles now perfectly align with the rendered physical geometry.
-- [TEXTURES] Lexical Pipeline Collision: Fixed a fatal block-scoped redeclaration error (`const fCtx`) in the texture factory that halted the WebGL bootstrap when generating the chain-link fencing.
-
-## [v0.2.6] - 2026-07-09
-
-### Optimized
-
-- [RENDERER] The Uniform Pipeline & GPU Detox: Amputated per-pixel `Math.sin()` trigonometric evaluations from the post-processing fragment shader. Offloaded entropy to a CPU-calculated `globalSeed` uniform and leveraged hardware bilinear filtering to mathematically halve texture lookups during the retinal blur pass.
-- [RENDERER] Radial Distance Optimization: Eradicated the computationally expensive `distance()` square root in the vignette shader, replacing it with a mathematically equivalent Cartesian `dot()` product.
-- [ENVIRONMENT] O(1) Spatial Eviction: Obliterated the O(N) memory eviction traversal in the Spatial Hash Grid. Implemented a reverse-lookup dictionary (`chunkMap`) to execute surgical, instantaneous geometric culling upon chunk unload.
-- [ENVIRONMENT] Zero-Allocation Kinematics: Hoisted the Anomaly's collision vectors (`THREE.Vector3`, `THREE.Box3`) into persistent class memory. This severs the continuous allocation pipeline and permanently starves the Garbage Collector during high-speed entity pursuits.
-- [ENVIRONMENT] Fractal & Entropy Detox: Vaporized the `Math.sin()` pseudorandom number generator inside the Julia Set chunk loop, replacing it with a hyper-optimized bitwise Linear Congruential Generator (LCG). Cached structural `zx * zx` floating-point multiplications to mathematically halve thermodynamic friction.
-- [ENVIRONMENT] Zero-Waste Instancing: Annihilated the `dummy` `Object3D` overhead during procedural chunk assembly. `mesh.matrixWorld` payloads are now piped directly into the `InstancedMesh` buffers, bypassing costly spatial decompositions.
-- [AUDIO] Persistent Foley Bus & Declarative Matrix: Decoupled somatic acoustic profiles from nested inline ternary logic. Welded the Web Audio API Gain and Biquad filter plumbing directly into the `init()` boot sequence. Footsteps now natively plug into a persistent routing graph and execute explicit `.disconnect()` garbage collection upon completion.
-- [AUDIO] Acoustic Distance Culling: The somatic trigger now explicitly drops execution requests outside a 1600-unit squared radius before computing the physical scalar square root, reclaiming wasted CPU cycles.
-- [PHYSICS] Unified Spatial Queries & Kinematic Math: Hoisted the O(1) hash grid spatial query to the top of the frame. Both the collision solver and the claustrophobic squeeze mechanics now execute against a single shared spatial payload. Centralized Euler applications to eliminate redundant geometric transformations.
-- [TEXTURES] O(N) Canvas Entropy Detox: Excised `Math.random()` from the 786,432-iteration `masterNoise` pixel loop. Injected a deterministic, bitwise LCG hash to drastically accelerate initial canvas generation.
-- [TEXTURES] Structural Canvas Batching: Re-engineered the procedural wood grain and hazard stripe painters. Consolidated 800 individual `stroke()` path allocations into exactly two continuous sub-paths, mathematically evaporating hundreds of redundant 2D context draw calls.
-
-## [v0.2.5] - 2026-07-07
-
-### Added
-
-- [UI] Hardware Control Expose: Injected systemic range inputs for Master Volume and Gamma (Exposure) into the DOM, tethering them directly to the `toneMappingExposure` and DSP `masterGain` chokepoints.
-- [AUDIO] Master Headroom Expansion: Established a unified `masterGain` amplification node, mathematically shifting the absolute volume ceiling by 250% to accommodate weak hardware constraints without flattening dynamic range.
-
-### Changed
-
-- [ARCHITECTURE] Parallel Geodesic Plumbing: Severed the rigid center-line pipe generation causing Z-fighting with ceiling fixtures. Pipelines in the Server Farm and Maintenance Shafts now route on a parallel Cartesian shift (`offset = 0.9` and `-1.1`), maintaining topological continuity while physically skirting electrical housings.
-- [AUDIO] Somatic Surface Topology: Amputated the Clinic and Boardroom from the `isWet` Poolrooms acoustic evaluation. Tile traversal now utilizes a distinct 1800Hz low-pass filter and a 140Hz fundamental sine pitch to simulate dense, dry footwear impacts.
-- [AUDIO] Transient Punctuation: Quadrupled the base amplitude vector for player foley events (`gainNode.gain.linearRampToValueAtTime`), allowing physical footsteps to mathematically crack through the heavy 60Hz ambient server hum.
-
-### Fixed
-
-- [INPUT] Semantic Scope Hemorrhage: Implemented a strict active-element guard clause (`document.activeElement.tagName === 'INPUT'`). The physics engine is now biologically blinded to keystrokes intended for HTML text inputs, preventing traversal events from firing while editing the generation seed.
-- [GEOMETRY] Intersection Bleeding: Retracted pipe cylinder elongation and re-instantiated structural junction boxes (`pipeJunctionGeo`) at Cartesian intersections, guaranteeing continuous 90-degree plumbing elbows without overlapping vertices into adjacent open corridors.
-
-## [v0.2.4] - 2026-07-07
-
-### Added
-
-- [MECHANICS] The Quantum Observer Effect: The Null Anomaly is now bound to the flashlight's electromagnetic vector. Catching the entity within a ~30-degree cone of the light mathematically freezes it in place, but holding the quantum lock violently hemorrhages battery voltage (`-25.0/sec`) and causes the entity to physically vibrate.
-- [AUDIO] Surface-Aware Procedural Foley: Integrated a native DSP synthesizer for footsteps. The engine now reads the active spatial sector to dynamically shift the biquad filters—generating high-pass splashes in the Poolrooms, bandpass metallic clinks in Maintenance, and low-pass carpet scuffs in corporate zones.
-- [AUDIO] Somatic Event Bus: Decoupled physical impacts from the rendering loop. Footsteps (anchored mathematically to the downward zero-crossing of the head-bob sine wave) and violent door slams now dispatch global events to the Acoustic Engine.
-
-### Changed
-
-- [MECHANICS] Systemic Poltergeist Doors: Tied the Anomaly's spatial coordinates directly into the kinematic door latches. The entity no longer ghosts through closed paths; it violently slams doors open at 400% normal velocity (`swingSpeed: 35.0`), allowing players to acoustically track its pursuit through the maze.
-- [AUDIO] Master DSP Mix & Phase Stabilization: Extracted physical Foley out of the ambient `mainGain` bus and routed it directly to the master destination to prevent dynamic volume ducking. Dropped the room LFO phase amplitude from `0.008` to `0.002` and lowered the baseline noise floor to leave dynamic range for physical impacts.
-- [GEOMETRY] Vertical Structural Grounding: Gutted mathematically disconnected floating horizontal struts. The generation heuristic now exclusively places grounded, vertical clusters of rusted rebar using zero-allocation X/Z scaling on a shared cylinder geometry (`vPipeGeo`).
-- [PERFORMANCE] Texture Initialization Autophagy: Flattened the CPU-blocking `masterNoise` procedural canvas loop. Removed temporary memory allocations and utilized bitwise OR (`| 0`) truncation to drastically accelerate initial chunk generation.
-- [PHYSICS] High-Speed Kinematic Flow: Softened the hard geometric collision boundaries. Increased the player's snag-shrink tolerance from `0.05` to `0.15` and shaved `0.1` off the entity's non-moving evaluation axis to allow both bodies to butter-slide around 90-degree concrete corners without deadlocking.
-
-### Fixed
-
-- [PHYSICS] Excised the "Ghost Door" Collision Wall. Rotating doors now instantly evaluate `.makeEmpty()` on their bounding boxes while opening, preventing the diagonal AABB bloat from completely swallowing the hallway clearance.
-- [GEOMETRY] Averted a catastrophic CPU Singularity. Prevented the instancing engine from collapsing all chunk geometry into a single origin coordinate `(0,0,0)` by safely restoring the absolute `updateMatrixWorld(true)` global transform pipeline.
-
-
-## [v0.2.3] - 2026-07-07
-
-### Added
-- [GEOMETRY] Expanded structural variance: Industrial Archway (prob 0.86), Fabric Cubicle (prob 0.60), and Maintenance Pillar (prob 0.44).
-- [GEOMETRY] Procedural Pipe Routing: Implemented geodesic snapping logic for vertical conduits, aligning them with wall geometry to ensure clean integration with server racks.
-- [INPUT] Remapped Capture Asset shortcut to 'C' and Crouch to 'X'. Centralized event handling via the `capture-screenshot` custom event bus to ensure input consistency.
-
-### Changed
-- [PERFORMANCE] Spatial Grid Overhaul: Eradicated string interpolation in hot physics loops. Switched to O(1) bitwise key generation (`x << 16 | z`) to eliminate garbage collection micro-stutters.
-- [PERFORMANCE] Texture Pipeline: Replaced ~70,000 synchronous `ctx.fillRect()` calls with a single `ImageData` master noise buffer, slashing boot time and main-thread overhead.
-- [RENDERER] Emissive Injection: Injected light-emissive properties into `rustMat` and boosted `HemisphereLight` ground color to prevent piping and dark metallic objects from vanishing into silhouettes in low-ambient zones.
-- [GEOMETRY] Dynamic Wall Scaling: Upgraded `buildWall` closure to accept dynamic height (`h`) parameters, allowing for non-standard wall geometry while automatically scaling UVs to prevent texture stretching.
-- [PERFORMANCE] AABB Optimization: Transitioned bounding box generation to O(1) clone operations by leveraging pre-computed geometry bounds, bypassing expensive `setFromObject` vertex traversals.
-
-## [v0.2.2] - 2026-07-07
-
-### Added
-- [ENTITY] The Minotaur Override: The Null Anomaly now possesses short-term spatial memory. It drops mathematical breadcrumbs while hunting and will actively reverse its polarity to navigate out of enclosed labyrinths and dead ends.
-- [WEBGL] The Slender Effect: Routed the `anomalyPressure` telemetry directly into the Post-Processing pipeline. Proximity to the entity now violently degrades the optical shader, inducing horizontal V-Hold tearing, severe chromatic aberration, exponential static grain, and luminance desaturation.
-
-### Changed
-- [MECHANICS] True Piezoelectric Flashlight: Excised the passive battery recovery timer. The flashlight battery now mathematically requires physical kinetic input to recharge. Players must actively sprint through the dark or violently shake their viewport (angular camera velocity) to generate voltage.
-
-## [v0.2.1] - 2026-07-07
-
-### Added
-- [SYSTEM] The Generation Curtain: Repurposed the optical blackout overlay to act as an asynchronous loading screen. The engine now drops a strict visual curtain during initial chunk generation and automatically lifts it only when the baseline spatial queue hits zero.
-
-### Changed
-- [MECHANICS] Somatic Weight Rebalance: Cured the "baby penguin" kinetic anomaly. Throttled physical run/crouch speeds, decoupled the somatic timer from raw velocity to ground the human cadence, and severely mathematically restricted the lateral camera sway to inject true bodily inertia.
-- [ENVIRONMENT] Decoupled Atmospheric Interpolation: Separated the user's UI fog slider intent (`baseFogDensity`) from the engine's real-time spatial interpolation math (`currentFogDensity`). The fog slider now acts as a permanent global multiplier while gracefully allowing sectors to scale their unique atmospheres.
-
-### Fixed
-- [PERFORMANCE] Asynchronous Assembly Pipeline: Smashed the monolithic `buildChunk` execution. The Environment now routes architectural generation through a background queue that explicitly yields to the main thread, permanently eliminating catastrophic browser lock-ups when crossing chunk boundaries.
-- [AUDIO] The Temporal Air-Gap: Fixed a deafening synth blast specific to Firefox upon engine initialization. Explicitly awakened the `AudioContext` and injected a 20-millisecond forward offset into the DSP scheduling math to prevent zero-anchor temporal collisions.
-
-## [v0.2.0] - 2026-07-06
-
-### Added
-- [MECHANICS] Kinematic Peek Protocol: Holding Right-Click applies a transient visual offset, allowing the player to physically lean 80cm around corners without exposing their collision cylinder to entities.
-- [MECHANICS] Somatic Inertia & Figure-8 Breathing: Unified the kinematic intent vector to inject physical camera banking during lateral strafing, and replaced the linear head-bob with a compound structural sway curve.
-
-### Changed
-- [WEBGL] Hardware Optic Engine: Upgraded the rendering pipeline to `THREE.ACESFilmicToneMapping` and `THREE.SRGBColorSpace`. Replaced the flat `AmbientLight` with a thermodynamic `HemisphereLight` to restore vertical volume and true physical color saturation.
-- [WEBGL] Photometric Attenuation: Subdued localized fixture intensity and shifted Point/Spot lights to warm tungsten hex codes with strict quadratic physical decay (`2.0`) to stop linear surface bleaching.
-- [WEBGL] Advanced Post-Processing: Replaced bloated 3D PRNG noise with an optimized 2D spatial sine wave. Anchored VHS scanlines to physical monitor pixels (`gl_FragCoord.y`), and mapped grain opacity to inverse-luminance to preserve flashlight contrast.
-- [TEXTURES] Brutalist Wrap & Luminance Depth: Upgraded procedural concrete `structMat` to 512x512 to shatter checkerboard grids, injected seamless X-axis gradient wrapping, and wired diffuse canvases into PBR `bumpMap` slots across the entire pipeline for free geometric variance.
-- [UI] Curated Experience Boundaries: Enforced the 4:3 VHS aspect ratio as the hardcoded systemic default. Tightened UI slider limits (Speed 80-120%, FOV 60-90, Fog 2-8) to prevent players from mathematically neutralizing the psychological horror.
-
-### Fixed
-- [PERFORMANCE] Spatial Grid Memory Autophagy: Eliminated catastrophic Garbage Collection leaks by amputating dynamic `Set` instantiations in the physics loop, replacing them with a rolling O(1) mathematical `queryId` check.
-- [PERFORMANCE] O(1) Audio Raycasting: Decoupled the acoustic occlusion loop from heavy polygon geometry (`intersectObjects`). The audio raycaster now strictly evaluates mathematical AABB vector bounds pulled directly from the Spatial Hash Grid.
-- [PERFORMANCE] Differential Audio Cache: Prevented the Web Audio API from suffocating the browser thread by wrapping `setTargetAtTime` in a discrete state cache. Transferred high-frequency exertion pulse math out of JS and into a native hardware `OscillatorNode`.
-- [PERFORMANCE] Syntactic API Purge: Short-circuited heavy boolean intersections in the physics loop and mathematically grouped thousands of `ctx.fillStyle` Canvas 2D calls to radically accelerate boot-time texture generation.
-
-## [v0.1.9] - 2026-07-06
-
-### Added
-- [MECHANICS] Implemented the "Squeeze" traversal mechanic (bound to 'Q'). Players can compress their collision cylinder radius from 0.4 to 0.12 to slip through narrow architectural crevices at the cost of severe speed reduction.
-- [MECHANICS] Introduced the Flashlight (bound to 'F' and mobile UI). Features a heavy 1.8 base intensity, battery starvation dimming, dying filament sputter, and piezoelectric kinetic recharge when powered off.
-- [ENTITY] Structural Repulsion: The Anomaly behaves like a 4D shadow through drywall but is fundamentally repelled by load-bearing concrete crevices (`isEntityBlocker`). It cannot squeeze, forcing kinetic deflection and re-pathing.
-- [ENTITY] Electromagnetic Interference: Anomaly proximity now violently throttles the flashlight's voltage, inducing chaotic flickering and severe dimming.
-- [UI] Added real-time Battery Telemetry (`BAT: 100%`) to the VHS status bar overlay and integrated the battery state into the persistent Mnemonic Cache.
-
-### Changed
-- [TEXTURES] Overhauled `structMat` concrete generation. Replaced rudimentary circles with authentic brutalist poured formwork lines, high-frequency aggregate noise, and subtle vertical water stains.
-- [TEXTURES] Globally applied 4x Anisotropic Filtering to all procedural materials (`map` and `emissiveMap`) to eliminate high-frequency Moiré patterns and aliasing at grazing camera angles.
-- [GEOMETRY] Re-engineered The Poolrooms with topographic variance (sunken wading pools and raised tile platforms) and replaced The Clinic's random floating dividers with modular Triage Pods (privacy curtains, cots, IV stands).
-- [GEOMETRY] Transformed The Archive by replacing isolated pillars with continuous, towering rows of metal shelving populated with scattered, rotated cardboard boxes.
-
-### Fixed
-- [WEBGL] Fixed "Void Peeking" during Squeeze mode. The camera's near clipping plane now dynamically shifts to `0.01` exclusively during active compression, snapping back to `0.1` upon release to maintain maximum global Z-buffer depth precision and eliminate distant Z-fighting.
-- [GEOMETRY] Fixed HVAC vent material swallowing. Separated `wallVentMat` to correct 16x16 UV scaling issues, and engineered a single-panel surface mount that offsets exactly `0.02` units from a randomized pillar face to prevent concrete clipping.
-- [PHYSICS] Implemented Meadows' Spatial Constraint: The physics loop now casts a predictive floor box and mathematically prevents the player from exiting Squeeze mode (radius expansion) if they are currently entombed within narrow geometry.
-
-## [v0.1.8] - 2026-07-05
-
-### Changed
-- [SYSTEM] Overhauled the "PURGE MEMORY" sequence into a Scorched Earth protocol. The teardown sequence now explicitly halts the 2.5-second `saveState` interval to sever the automated stock inflow before annihilating `localStorage`, `sessionStorage`, and the Cache API.
-- [SYSTEM] Added an asynchronous routine to the memory purge to actively unregister stale Service Workers before forcing a hard URL navigation reset, guaranteeing the eradication of poisoned DOM caches.
-
-### Fixed
-- [GEOMETRY] Eradicated the "Origin Table" teleportation anomaly. Singular procedural meshes are now mathematically forced to execute `matrixWorld.decompose()` before being ripped from their parent group and appended to the chunk. This preserves their absolute geodesic map coordinates instead of snapping to a local `(0, 0.8, 0)` vector at the player's spawn.
-- [AUDIO] Fixed a deafening volume spike when the browser initializes the audio context on a hard refresh. The Web Audio API automation timeline is now explicitly anchored at absolute zero via `setValueAtTime(0, ctx.currentTime)` before oscillator activation. This prevents the `mainGain` and `whineGain` nodes from executing a brutal half-second decay from their default 1.0 maximum hardware volume.
-
-## [v0.1.7] - 2026-07-05
-
-### Changed
-- [ARCHITECTURE] Excised the monolithic infinite water plane in The Poolrooms sector. Replaced it with localized, procedural ceramic containment basins utilizing the `clinicMat` and `waterMat` to distribute structural weight naturally and respect cellular boundaries[cite: 9].
-- [AUDIO] Stabilized the thermodynamic acoustics in The Poolrooms sector. Rebalanced the `peaceGain` target multiplier from 0.35 to 0.03, lowered the baseline frequency to 140Hz, and crushed the 1200Hz triangle whine (`whineTarget` to 0.0002) to eliminate hardware clipping and restore systemic equilibrium[cite: 10].
-
-## [v0.1.6] - 2026-07-05
-
-### Added
-- [LIGHTING] Synthesized the Optical Fake Bounce Light (`glowMat`). Untracked ceiling panels now project a zero-cost additive radial gradient onto the floor to simulate ambient radiosity without invoking the WebGL shadow map budget.
-
-### Changed
-- [ARCHITECTURE] Decoupled ceiling panel generation from floor decor evaluation. Ceiling panels now spawn independently based on a topological clearance flag (`hasTallObstacle`), preventing them from mathematically clipping into 10-foot tall structural partitions.
-- [ARCHITECTURE] Enforced strict mutual exclusion within the Sector Matrix. Light fixtures and architectural pillars in The Archive, The Clinic, and The Poolrooms are now spatially isolated to prevent overlapping geometry.
-- [LIGHTING] Expanded the volumetric fill light radius from 20 to 30 units and re-anchored all hardware WebGL lights strictly to the physical ceiling fixture (`Y=2.8`) to eliminate artificial floor spotlights.
-
-### Fixed
-- [PHYSICS] Implemented the Cartesian Clearance Protocol. Procedural furniture (chairs, tables) is now mathematically blocked from spawning within a 4.0-unit radius of the player's initial coordinates `(0, 0)`, preventing physical entrapment on the `ALMOND WATER` seed.
-- [WEBGL] Mitigated additive blending artifacts by resetting the `THREE.Color` instance matrix to pure white `(1, 1, 1)` strictly for optical decals, preventing opacity compounding when spatial hashes overlap.
-
-## [v0.1.5] - 2026-07-05
-
-### Added
-- [ARCHITECTURE] Integrated "The Poolrooms" Biome into the Sector Matrix. Instantiated a monolithic ceramic foundation (`clinicMat`), a translucent water volume (`waterMat`) at `y = 0.4`, and ethereal submerged cyan lighting.
-- [AUDIO] Synthesized a resonant, echoing acoustic profile (160Hz baseline, 30Hz rumble) specifically mapped to the Poolrooms threshold.
-- [ARCHITECTURE] Engineered the "Enclosed Stairwell" module. Replaced free-floating stairs with a fully framed architectural dead-end bounded by three load-bearing walls.
-
-### Changed
-- [ENVIRONMENT] Extracted all DOM mutations (coordinates tracking, mobile UI toggles, seed mutations) out of the physics step and into the `Main.js` observer loop, completely decoupling the mathematical state from the browser's layout renderer.
-- [TEXTURES] Excised the continuous 1024x1024 macroscopic mold plane. Replaced it with decoupled, procedurally generated 8x8 organic rot decals that randomly spawn in open spaces to eradicate grid tiling.
-- [LIGHTING] Elevated the global `AmbientLight` baseline from 0.45 to 0.85 to establish standard liminal exposure.
-- [LIGHTING] Expanded the active shadow-casting point light limit from 6 to 15 to multiply intersecting geometric shadow volumes.
-
-### Fixed
-- [PHYSICS] Rerouted the Null Anomaly's consumption event to return a pure spatial signal (`{ consumed: true }`), preventing the entity logic from halting its own thread to execute CSS styling.
-
-## [v0.1.4] - 2026-07-05
-
-### Added
-- [ARCHITECTURE] Installed "The Flange" (`pipeJointGeo`) primitive to cap and interlock overhead pipe segments.
-- [ARCHITECTURE] Integrated continuous coolant pipelines bolted explicitly to the top outer edges of the Server Farm macro-structure racks, providing grounded, logical infrastructure.
-
-### Changed
-- [TEXTURES] Overhauled carpet mildew generation. Applied elliptical scaling and a 3x3 topological wraparound matrix to create organic, feathered moisture stains that seamlessly tile without hard clipping at the canvas boundaries.
-- [TEXTURES] Drastically reduced mildew density (from 25 blooms to 4 per canvas) and increased radius variance to prevent the organic rot from forming an artificial, recognizable grid.
-- [ENTITY] Implemented the Co-Metabolic Mirror. The Null Anomaly's shards now violently jitter and rotate in direct proportion to the player's stamina exhaustion ratio.
-- [WEBGL] Refactored the post-processing box blur fragment shader, utilizing a static GLSL array loop to map texture offsets and dry up redundant procedural math.
-- [PERFORMANCE] Optimized the Entity spatial pathfinding equations, converting expensive `distanceTo` square root operations to `distanceToSquared` to stabilize the CPU loop during active pursuits.
-
-### Fixed
-- [PERFORMANCE] Applied the Treadmill Optimization: Shrunk the infinite floor and ceiling planes from 8000x8000 down to 300x300. This completely eliminates GPU 32-bit floating-point precision loss (PS1 texture jitter) across UV interpolations while still safely encapsulating the 192x192 active render distance.
-- [GEOMETRY] Excised the broken global pipe spawn from the standard probability matrix, eradicating disconnected, floating cylinders from the void.
-
-## [v0.1.3] - 2026-07-05
-
-### Added
-- [SYSTEM] Installed a localized persistent Mnemonic Cache (`localStorage`) to continuously track and hydrate player coordinates, generation seeds, and UI parameters between sessions.
-- [UI] Added a manual "PURGE MEMORY" escape hatch to the control panel to allow players to safely wipe their localized save state and reset to the spawn origin.
-- [UI] Bound the 'M' key to a document-level event listener for ergonomic, frictionless control panel toggling.
-- [ARCHITECTURE] Created `AcousticEngine.js`, amputating the Web Audio API synthesis graph from the Environment monolith into a dedicated, decoupled DSP module.
-
-### Changed
-- [PERFORMANCE] Implemented the Geodesic Compiler. Staged procedural geometry (chair legs, tables, shared walls) is now collapsed into `THREE.InstancedMesh` groups, reducing hundreds of identical GPU draw calls down to a single thermodynamic batch.
-- [ARCHITECTURE] Rewrote the `updateLights` telemetry export to feed a clean, sanitized data payload to the external Acoustic Engine, strictly enforcing single-responsibility boundaries.
-
-### Fixed
-- [PERFORMANCE] Eliminated main-thread Garbage Collection (GC) stutters by replacing constant array instantiation in the lighting loop with a single, pre-allocated `localFixtures` memory block.
-- [PERFORMANCE] Throttled the audio raycaster's `intersectObjects` evaluation against heavy `InstancedMesh` geometry from 60Hz down to a 10Hz biological rhythm, drastically reducing CPU occlusion calculations without breaking human auditory perception.
-
-## [v0.1.2] - 2026-07-05
-
-### Added
-- [AUDIO] Synthesized the Resonant Channel (432Hz sine wave) for the Overgrown Atrium to provide a physiological breather.
-- [AUDIO] Added the Anomaly's Acoustic Signature, a stuttering sawtooth wave (digital Geiger-counter) that scales exponentially with proximity.
-- [MECHANICS] Implemented the Metabolic Economy. The player has a finite stamina pool that drains during a panic sprint and recovers slowly while walking or hiding.
-- [MECHANICS] Added the Consumption Event. When the Anomaly overtakes the player, the engine executes a void blackout, mutates the seed with "NULL", and procedurally rebuilds a new reality.
-
-### Changed
-- [AUDIO] Consolidated spatial evaluation into a Unified Thermodynamic Read to prevent atmospheric fog and sector audio from drifting out of phase.
-- [AUDIO] Decoupled environmental audio tracks (Atrium noise, Peace tones) from the hardware light proximity gain, routing them directly to the master output.
-- [WEBGL] Injected the player's exhaustion state into the post-processing shader, applying a dynamic 4-tap box blur to simulate retinal fatigue when stamina drops below 30%.
-- [PHYSICS] Re-calibrated kinetic inflows to allow the player to physically outrun the Anomaly (6.0 units/sec sprint vs 4.2 units/sec pursuit).
-- [TEXTURES] Cloned the fabric material into a dedicated `mossMat` with a 32x32 UV wrap to maintain high-frequency noise across the Atrium macro-foundation.
-
-### Fixed
-- [AUDIO] Linked the kinetic low-pass filter to the player's exhaustion state, mathematically crushing high frequencies to simulate the physical toll of a depleted stamina pool.
-- [GEOMETRY] Enforced strict vertical clearance on Atrium canopy generation. Floating greenery is now physically anchored flush against the 3.0 ceiling to prevent clipping the 1.6 camera viewport.
-- [GEOMETRY] Shattered the rigid cell grid in the Atrium by applying chaotic planar offsets and organic yaw rotations to tree trunks and canopies.
-
-## [v0.1.1] - 2026-07-05
-
-### Added
-
-- [ENTITY] Integrated the Null Anomaly, a procedural unlit entity constructed from Platonic solids that actively pathfinds and hunts the player across the grid.
-- [AUDIO] Implemented thermodynamic crossfading and acoustic proximity pressure. The engine dynamically crushes the kinetic low-pass filter and injects a sickening sub-bass throb as the Anomaly approaches the player's coordinates.
-- [ARCHITECTURE] Installed the Sector Matrix to support modular, data-driven "Villages". Added distinct macro-structures with unique generation rules: The Boardroom, The Archive, The Server Farm, and The Overgrown Atrium.
-- [TEXTURES] Procedurally synthesized an Obsidian Corporate Tile and a metallic Server Rack material featuring randomized, blinking diagnostic diodes.
-- [AUDIO] Generated a continuous white-noise buffer using the Web Audio API to natively synthesize the dense, damp acoustics of the Overgrown Atrium.
-
-### Changed
-
-- [PHYSICS] Replaced brittle linear friction subtraction with true continuous exponential decay to mathematically guarantee stability and prevent velocity inversion during heavy frame drops.
-- [GEOMETRY] Drastically increased structural density by tightening fractal generation bounds and shattering contiguous open plains with standalone geometric injections.
-- [ENVIRONMENT] Scaled the Boardroom centerpiece into a massive double-wide array anchored to the grid to eliminate unutilized negative space and establish psychological weight.
-- [CONTROLS] Corrected the mobile touch movement X-axis polarity to establish 1:1 parity with the desktop vector math.
-- [PHYSICS] Stiffened the camera's somatic suspension lerp to prevent the viewport from floating behind the physics body during sudden elevation changes.
-
-### Fixed
-
-- [PERFORMANCE] Replaced the state-mutating `THREE.Clock` with a deterministic `performance.now()` delta, preventing the post-processing shaders from cannibalizing the physics engine's time-step.
-- [PERFORMANCE] Optimized the thermodynamic lighting loop by spatially culling fixtures outside a 30-unit volumetric boundary before executing shadow hysteresis and sorting.
-- [PHYSICS] Added a Kinematic Latch to interactive doors, caching the player's initial approach vector to prevent the hinge polarity from violently snapping back while crossing the threshold.
-- [GEOMETRY] Implemented Geometric Confinement for standalone alcove furniture. Chairs now explicitly spawn within the safe topological pocket of structural dividers rather than clipping through the drywall.
-- [TEXTURES] Wrapped and tiled the procedural HVAC vent canvas to repair extreme visual stretching across macro-structure foundations.
-- [PHYSICS] Secured the player movement vector matrix against `NaN` poisoning by explicitly validating the direction vector's length before normalization.
-
-## [v0.1.0] - 2026-07-04
-
-### Added
-- [ARCHITECTURE] Modularized the monolithic codebase. Split the core logic into discrete ES6 modules (`Main.js`, `RenderEngine.js`, `PlayerController.js`, `Environment.js`) using `export default` to drastically reduce cognitive load and establish strict semantic boundaries.
-- [PHYSICS] Implemented Geodesic Spatial Hashing. Replaced the expensive O(N) global `wallBoxes` array with a highly efficient `SpatialHashGrid`, indexing geometry into 4-unit cells.
-- [LIGHTING] Added Spatial Hysteresis to the shadow allocation loop. Fixtures currently holding a shadow map are mathematically biased closer by 40 units during sorting to prevent flickering and thrashing at index boundaries.
-- [LIGHTING] Added a Fade Envelope to the virtual light pool. Hardware `THREE.PointLight` intensities now smoothly scale from 0 to 1 over the outer 8 units of their 20-unit radius, eliminating abrupt popping while the physical ceiling panel's `emissiveIntensity` remains visually constant.
-
-### Changed
-- [SYSTEM] Updated `index.html` to load `Main.js` as an ES6 `<script type="module">`.
-- [PHYSICS] Player collision and gravity step-up detection now execute an O(1) grid lookup via `spatialGrid.getNearby(px, pz, 2.0)`, ensuring physics processing cost remains flat regardless of infinite world scale.
-- [SYSTEM] Updated the Thermodynamic Cache in the Service Worker (`sw.js`) to cache the new discrete ES6 modules instead of the deprecated monolith[cite: 10].
-
-### Fixed
-- [PERFORMANCE] Restored the active shadow-casting point light pool back to a strict limit of 4. This resolved severe GPU choking and delta-time capping (the "slow walking" bug) caused by attempting to render 72 shadow passes per frame.
-- [SYSTEM] Repaired fatal ES6 lexical encapsulation errors by ensuring all classes strictly declare `export default`.
-- [SYSTEM] Repaired the Service Worker offline asset array to map to `Environment.js` instead of the non-existent `Engine.js`[cite: 10].
-
-## [v0.0.9] - 2026-07-04
-
-### Added
-- [ENVIRONMENT] Implemented Geodesic Chunking. The engine now dynamically generates and culls 16x16 geometry chunks based on the player's somatic coordinates to maintain a strict thermodynamic memory budget.
-- [ENVIRONMENT] Added procedural furniture (Waiting-room chairs and end-tables) utilizing a novel `fabricMat` and a stamped `woodMat` to populate alcoves and corners[cite: 7].
-- [PHYSICS] Added Dynamic Interactive Doors. Doors now execute a kinematic lerp to swing open when the player approaches within 3.5 units, dynamically squashing their AABB collision volumes to allow passage[cite: 7].
-
-### Changed
-- [GEOMETRY] Replaced static floor and ceiling planes with 8000x8000 "Treadmill Planes" that dynamically snap to the player's current chunk, completely bypassing WebGL `Float32` texture precision boundaries[cite: 7].
-- [TEXTURES] Recalculated UV repeats for the floor (2000x2000) and ceiling (8000x8000) to perfectly align 4-unit texture tiles with 64-unit chunk shifts, eliminating visual sliding[cite: 7].
-- [TEXTURES] Decoupled the woodgrain generation algorithm into a standalone `woodMat` and utilized `drawImage()` to stamp the pattern onto the door canvas, optimizing initialization load and allowing furniture upholstery[cite: 7].
-
-### Fixed
-- [WEBGL] Eradicated Z-fighting on the dynamic doorway headers by dropping the door and frame 0.05 units and expanding the jamb depth to 0.32, forcing the trim to sit structurally proud of the drywall[cite: 7].
-- [PERFORMANCE] Plugged severe WebGL memory leaks by explicitly traversing and executing `.dispose()` on all child geometries and materials when a stale chunk is purged from the spatial hash map[cite: 7].
-
-## [v0.0.8] - 2026-07-03
-
-### Added
-- [UI] Added dynamic internal resolution scaling (Native, 50%, 25%) via `#canvas-container canvas` CSS pixelation and Three.js `.setSize(..., false)`. This drastically boosts mobile GPU performance while organically enhancing the retro VHS aesthetic.
-- [UI] Added an accessibility toggle for the Somatic Head Bob to assist players prone to motion sickness.
-- [UI] Implemented on-screen action buttons ("RUN" and "CROUCH") with smart cancellation logic. These are dynamically hidden from desktop users via the `@media (pointer: coarse)` CSS hardware detection query.
-- [SYSTEM] Added strict landscape orientation enforcement using `@media (orientation: portrait)` to display a retro system warning overlay if a mobile device is held vertically.
-- [WEBGL] Enabled true point light shadows to drastically enhance the liminal atmosphere.
-
-### Changed
-- [CONTROLS] Increased the mobile virtual joystick radius from 50px to 120px and added a 10px deadzone for smoother, high-DPI thumb navigation.
-- [CONTROLS] Boosted the right-thumb camera rotation sensitivity multiplier from `0.002` to `0.020`, allowing players to comfortably check 90-degree corners in a single swipe.
-- [UI] Added responsive CSS media queries to the `.status-bar` to dynamically scale down VHS fonts and padding on smaller landscape screens, preventing the text from obstructing the viewport.
-- [SYSTEM] Updated `manifest.json` `start_url` to `.` for better offline directory routing.
-
-### Fixed
-- [WEBGL] Mitigated "delta time explosions" (physics catapulting the player out of bounds) by explicitly clamping the `delta` multiplier to a maximum of `0.05` to survive expensive shader compilation lag spikes.
-- [WEBGL] Fixed GPU shader compilation crashes (`MAX_FRAGMENT_UNIFORM_VECTORS`) by limiting high-resolution cubemap shadows to a maximum of 4 lights closest to the player's spawn point.
-- [PHYSICS] Fixed a severe Z-axis collision lag spike by casting against the spatially filtered `localBoxes` array instead of the massive global `wallBoxes` array.
-- [SYSTEM] Fixed PWA `ERR_FAILED` crashes on Neocities by caching `manifest.json`, bumping the `sw.js` cache version, wrapping the fetch listener in a `.catch()` block, and utilizing `ignoreSearch: true` to safely bypass host-injected cache-busting query strings.
-
-## [v0.0.7] - 2026-07-03
-
-### Added
-- [SYSTEM] Integrated a Progressive Web App (PWA) `manifest.json` and a Thermodynamic Cache Service Worker (`sw.js`) to amputate browser UI chrome and enable native OS installation.
-- [AUDIO] Implemented Volumetric Audio Raycasting. The engine now casts a dynamic geodesic ray to the nearest light source, physically muffling high-frequency DSP signals when the player breaks line-of-sight behind structural geometry.
-- [TEXTURES] Created the Procedural Fluorescent Diffuser. Constructed a diamond-grid prismatic cover and a dark institutional plastic housing using a hidden canvas and a 6-face `THREE.MeshStandardMaterial` array.
-- [ENVIRONMENT] Added Atmospheric Particulates. Instantiated a single `THREE.Points` cloud of 800 localized microscopic dust motes that tether to the camera and slowly rotate to simulate stale, unventilated air.
-- [PHYSICS] Added Somatic Head Bob. Tethered the camera's Y-axis interpolation to the player's physical kinetic velocity vector using a low-amplitude sine wave, simulating physical mass without requiring new WebGL geometry.
-
-### Changed
-- [GEOMETRY] Refactored emissive light panel geometry. Scaled the fixture to `0.98 x 1.98` and applied a `0.5` unit minor-axis offset to seamlessly socket into a standard 1x2 drop-ceiling tile void.
-- [AUDIO] Dampened the LFO phase loop and amplitude to simulate a slow ambient breath rather than a high-frequency, nauseating wave.
-- [AUDIO] Replaced the aggregated ambient light volume logic with a strict geodesic proximity multiplier tied to `minLightDist`.
-- [AUDIO] Dampened kinetic exertion multipliers in the biquad filter to prevent acoustic blowout while sprinting.
-- [ENVIRONMENT] Re-routed the UI fog slider to update a `baseFogDensity` state variable, enabling the volumetric fog to autonomically "breathe" (+/- 30%) on a slow sine-wave loop without snapping the UI state.
-
-### Fixed
-- [PERFORMANCE] Replaced an expensive square root calculation (`distanceTo`) in the autophagic light culling loop with a mathematically cheaper squared distance comparison (`distanceToSquared`).
-- [PHYSICS] Implemented Broad-Phase Spatial Filtering. The AABB collision detector now spatially isolates the `wallBoxes` array, restricting intersection tests strictly to geometry within a 6.0 unit radius of the player.
-- [PERFORMANCE] Eliminated garbage-collection memory leaks in the generation loop by extracting the instantiation of the `MeshStandardMaterial` to the setup phase and utilizing `.clone()` for individual light meshes.
-
-## [v0.0.6] - 2026-07-03
-
-### Added
-- [UI] Added an Aspect Ratio dropdown (Dynamic, 4:3, 16:9, 21:9) and encapsulated the render layers within `#screen-wrapper` to mathematically enforce cinematic letterboxing/pillarboxing.
-- [UI] Added a Field of View (FOV) slider to dynamically adjust the WebGL `PerspectiveCamera` projection matrix.
-- [UI] Added a real-time VHS OSD clock utilizing pure CSS keyframes (`phosphor-flicker`) to simulate cathode ray tube blooming, electrical tracking glitches, and voltage drops.
-- [AUDIO] Bound player kinetic velocity to the Web Audio API's Low-Frequency Oscillator (LFO), generating dynamic, procedural breathing and footstep acoustics without external audio assets.
-- [TEXTURES] Created `ventMat`, a procedural canvas texture utilizing optical illusions (horizontal louvers and pure black voids) to simulate recessed HVAC depth without relying on expensive CSG boolean operations.
-
-### Changed
-- [ARCHITECTURE] Decoupled the `generate()` structural rules from execution by implementing a Weighted Probability Matrix (`structuralMatrix`), eliminating 150 lines of brittle, nested conditional logic.
-- [ARCHITECTURE] Encapsulated mobile touch event listeners and global state variables directly into the `PlayerController` to eliminate global scope leakage and establish a strict Lexical Firewall.
-- [WEBGL] Decoupled physical `THREE.PointLight` instantiation from emissive ceiling meshes. Simulated ambient lighting using cheap emissive materials on all panels, while restricting physical point lights to ~25% spawn rate to prevent premature exhaustion of WebGL limitations.
-- [TEXTURES] Scaled the ceiling tile UV map repeat from 50 to 300, mathematically correcting the scale to standard 3x3 foot corporate drop-ceiling proportions.
-
-### Fixed
-- [PHYSICS] Applied a 0.05 unit `snagShrink` to the player's AABB collision detection, allowing the movement vector to seamlessly glide along perpendicular planes without catching on microscopic procedural cell seams.
-- [GEOMETRY] Constrained HVAC generations to a fixed dimension on a single axis to prevent bounding boxes from overlapping and generating infinite, sprawling black belts across the grid.
-- [AUDIO] Fixed kinetic audio phase-jumping by isolating the dynamic speed multiplier strictly to the amplitude of the pulse, leaving the baseline sine time-step continuous.
-
-## [v0.0.5] - 2026-07-03
-
-### Added
-- [GEOMETRY] Introduced "The Monolithic Pillar" to the generation cascade, featuring independent dynamic X/Z scaling (0.5 to 2.5 units) to break spatial predictability and line-of-sight.
-- [GEOMETRY] Added "The HVAC Recess", a zero-albedo (`0x020202`) void geometry intersecting standard walls at the floor or ceiling to simulate ventilation flow without expensive boolean CSG operations.
-
-### Changed
-- [ARCHITECTURE] Implemented the `buildWall` heuristic to dynamically normalize UV coordinates based on physical world-scale, ensuring absolute 1:1 texture mapping on narrow procedural geometry.
-
-### Fixed
-- [TEXTURES] Clamped the primary wall texture's V-axis (`THREE.ClampToEdgeWrapping`) to prevent the bottom baseboard from bleeding into the top ceiling seam via linear filtering.
-- [TEXTURES] Scaled and offset the `headerMat` UV map to sample only the top 10% of the wallpaper canvas, eliminating severe vertical texture compression on procedural drop ceilings.
-- [PHYSICS] Fixed a deadlock entrapment bug by injecting an extraction protocol into the `generate()` method, automatically resetting player coordinates to the systemic safe zone `(0, 1.6, 0)` upon manual geometry rebuilds.
-
-## [v0.0.4] - 2026-07-02
-
-### Added
-- [ARCHITECTURE] Integrated procedural Hallways and Ajar Doorways into the primary generation heuristic.
-- [TEXTURES] Implemented `doorMat`, a procedural corporate woodgrain texture utilizing segmented alpha Bezier curves, recessed panels, and a brass knob.
-- [TEXTURES] Created `headerMat` by bifurcating the wall canvas generation state to prevent baseboard texture stretching on structural drop ceilings.
-
-### Changed
-- [GEOMETRY] Expanded the procedural manifold grid from 20x20 to 40x40, quadrupling the spatial volume to 1,600 total cells.
-- [GEOMETRY] Scaled the physical floor and ceiling bounding planes to 300x300 to safely encapsulate the expanded grid boundary.
-- [GEOMETRY] Extended procedural stair generation to 10 steps, explicitly spanning the full 3.0 Y-axis to eliminate entrapment gaps.
-- [SYSTEM] Increased `MAX_LIGHTS` to 75 to maintain ambient visibility across the expanded square footage without breaking WebGL shader limits.
-
-### Fixed
-- [PHYSICS] Fixed stair ceiling clipping by clamping maximum camera height interpolation to Y=2.8.
-- [PHYSICS] Fixed stair step-off entrapment by expanding the Y-axis gravity mapping detector to match the `playerRadius` (0.4), preventing premature vertical drops.
-- [GEOMETRY] Fixed Z-fighting and structural clipping between Archways, Hallways, and Doorways by enforcing absolute geodesic parity (all headers locked to Y=2.85, all supporting walls locked to Y=2.7).
-- [GEOMETRY] Translated the mathematical origin of door geometries by 0.75 units to create a true edge-hinge, and aligned placement flush with the cell threshold rather than the center void.
-
-## [v0.0.3] - 2026-07-02
-
-### Added
-- [UI] Added a dual-hemisphere mobile touch overlay (`#mobile-ui`) for smartphone navigation.
-- [UI] Added a dedicated `#menuToggleBtn` to collapse the main control panel and free up the viewport on smaller screens.
-
-### Changed
-- [UI] Applied `max-height: 60vh` and `overflow-y: auto` to `.control-panel` to ensure the menu remains accessible and scrollable in landscape orientation.
-- [CONTROLS] Swapped the menu toggle listener from a standard `click` to `pointerdown` to bypass the 300ms mobile browser delay.
-- [CONTROLS] Applied `touch-action: manipulation` to the menu toggle button to intercept raw touches instantly.
-- [CONTROLS] Re-routed desktop pointer lock requests to target `document.body` instead of the canvas, ensuring seamless desktop support beneath the mobile overlay.
-
-### Fixed
-- [UI] Lowered the mobile touch zone `z-index` to 5 so it no longer intercepts and consumes clicks meant for the generation and capture buttons.
-- [CONTROLS] Injected the mobile translation inputs (`touchMove.deltaX` and `touchMove.deltaY`) directly into the `PlayerController` physics velocity vector.
-- [CONTROLS] Enforced a strict `YXZ` camera rotation order on the right touch zone to prevent diagonal thumb dragging from introducing Z-axis roll (gimbal lock).
-
-## [v0.0.2] - 2026-07-01
-
-### Added
-- [WEBGL] Added a custom native Post-Processing Pipeline using `WebGLRenderTarget` and a custom GLSL ShaderMaterial.
-- [WEBGL] Added a 4-layer VHS effect (Distance-scaled Chromatic Aberration, Animated High-Frequency Static, CRT Scanlines, Claustrophobic Vignette).
-- [WEBGL] Created `structMat`, a new procedural Canvas-drawn texture (dark concrete/wood) to provide visual contrast for stairs and archways against the yellow wallpaper.
-
-### Changed
-- [WEBGL] Expanded the procedural manifold grid from 100x100 to 250x250, with properly scaled UV texture repeating.
-- [WEBGL] Completely overhauled procedural stair generation: Replaced stacked tiers with authentic 5-step directional staircases (N, S, E, W).
-- [WEBGL] Drastically reduced staircase spawn rate from 6% to 1.5% to increase liminal rarity.
-- [WEBGL] Replaced deterministic sine-wave lighting with stochastic, random-target-seeking intensity logic for authentic broken fluorescent flickering.
-
-### Fixed
-- [TESTS] Fixed `test_main.py` execution hook (`.step()` -> `.process_turn()`) for metabolic token integration tests.
-- [TESTS] Fixed `test_spatial_parser.py` markdown regex extraction bugs (stripped markdown asterisks preventing capture).
-- [TESTS] Added defensive float casting and `try/except` blocks in `brain/cortex.py` to allow metabolic math to safely swallow `MagicMock` objects during isolated unit tests.
-- [WEBGL] Eliminated Z-fighting rendering artifacts by adjusting the height and clipping boundaries of procedural archways and stacked stair geometry.
-- [WEBGL] Ensured all newly generated stair steps are pushed to the `this.walls` array individually to prevent memory leaks during WebGL Autophagy loop.
-
-## [v0.0.1] - 2026-07-01
--Proof of Concept
-
-## [v0.0.2] - 2026-07-01
-
-### Added
-- [WEBGL] Added a custom native Post-Processing Pipeline using `WebGLRenderTarget` and a custom GLSL ShaderMaterial.
-- [WEBGL] Added a 4-layer VHS effect (Distance-scaled Chromatic Aberration, Animated High-Frequency Static, CRT Scanlines, Claustrophobic Vignette).
-- [WEBGL] Created `structMat`, a new procedural Canvas-drawn texture (dark concrete/wood) to provide visual contrast for stairs and archways against the yellow wallpaper.
-
-### Changed
-- [WEBGL] Expanded the procedural manifold grid from 100x100 to 250x250, with properly scaled UV texture repeating.
-- [WEBGL] Completely overhauled procedural stair generation: Replaced stacked tiers with authentic 5-step directional staircases (N, S, E, W).
-- [WEBGL] Drastically reduced staircase spawn rate from 6% to 1.5% to increase liminal rarity.
-- [WEBGL] Replaced deterministic sine-wave lighting with stochastic, random-target-seeking intensity logic for authentic broken fluorescent flickering.
-
-### Fixed
-- [TESTS] Fixed `test_main.py` execution hook (`.step()` -> `.process_turn()`) for metabolic token integration tests.
-- [TESTS] Fixed `test_spatial_parser.py` markdown regex extraction bugs (stripped markdown asterisks preventing capture).
-- [TESTS] Added defensive float casting and `try/except` blocks in `brain/cortex.py` to allow metabolic math to safely swallow `MagicMock` objects during isolated unit tests.
-- [WEBGL] Eliminated Z-fighting rendering artifacts by adjusting the height and clipping boundaries of procedural archways and stacked stair geometry.
-- [WEBGL] Ensured all newly generated stair steps are pushed to the `this.walls` array individually to prevent memory leaks during WebGL Autophagy loop.
-
-## [v0.0.1] - 2026-07-01
--Proof of Concept
